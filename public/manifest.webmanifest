@@ -1,0 +1,13 @@
+{
+  "name": "Claessons inköp",
+  "short_name": "Inköp",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#2fae7f",
+  "lang": "sv",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

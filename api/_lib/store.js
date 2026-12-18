@@ -1,0 +1,225 @@
+// Affärslogik: listor, varor, erbjudanden, preferenser.
+import crypto from 'node:crypto';
+import { pipe, hashToObj } from './db.js';
+import { parseItem, splitItems, normName, CATEGORIES, capitalize } from '../../shared/parse.js';
+
+const P = 'ci:';
+const K = {
+  ver: P + 'ver', lists: P + 'lists', items: P + 'items', freq: P + 'freq',
+  offers: P + 'offers', prefs: P + 'prefs', people: P + 'people', stores: P + 'stores',
+};
+const CHECKED_TTL = 36 * 3600 * 1000; // avbockade varor syns i 36 timmar
+
+export const DEFAULT_STORES = [
+  { id: 'willys-lugnet', name: 'Willys Lugnet', chain: 'willys' },
+  { id: 'hemkop-triangeln', name: 'Hemköp Triangeln', chain: 'hemkop' },
+  { id: 'lidl-spangatan', name: 'Lidl Spångatan', chain: 'lidl' },
+  { id: 'ica-soder', name: 'ICA Supermarket Söder', chain: 'ica' },
+];
+
+const id = () => crypto.randomBytes(6).toString('base64url');
+const parse = (s) => { try { return JSON.parse(s); } catch { return null; } };
+
+export async function getVer() {
+  const [v] = await pipe([['GET', K.ver]]);
+  return Number(v || 0);
+}
+
+export async function getState({ prune = true } = {}) {
+  const [ver, lists, items, freq, offers, prefs, people, stores] = await pipe([
+    ['GET', K.ver], ['HGETALL', K.lists], ['HGETALL', K.items],
+    ['ZREVRANGE', K.freq, 0, 29, 'WITHSCORES'], ['HGETALL', K.offers],
+    ['GET', K.prefs], ['HGETALL', K.people], ['GET', K.stores],
+  ]);
+  let L = Object.values(hashToObj(lists)).map(parse).filter(Boolean);
+  if (!L.length) {
+    const first = { id: 'mat', name: 'Inköpslista', created: Date.now(), offers: true };
+    await pipe([['HSET', K.lists, first.id, JSON.stringify(first)]]);
+    L = [first];
+  }
+  L.sort((a, b) => a.created - b.created);
+  const now = Date.now();
+  const I = [], stale = [];
+  for (const [k, v] of Object.entries(hashToObj(items))) {
+    const it = parse(v);
+    if (!it) continue;
+    if (it.checked && now - it.checked.at > CHECKED_TTL) stale.push(k);
+    else I.push(it);
+  }
+  if (prune && stale.length) await pipe([['HDEL', K.items, ...stale]]);
+  const F = [];
+  const fa = Array.isArray(freq) ? freq : [];
+  for (let i = 0; i < fa.length; i += 2) F.push({ name: fa[i], count: Number(fa[i + 1]) });
+  const O = Object.values(hashToObj(offers)).map(parse).filter(Boolean);
+  return {
+    ver: Number(ver || 0), lists: L, items: I, frequent: F, offers: O,
+    prefs: prefs || '', people: Object.keys(hashToObj(people)),
+    stores: parse(stores) || DEFAULT_STORES, categories: CATEGORIES,
+  };
+}
+
+const bump = () => ['INCR', K.ver];
+
+function resolveList(state, list) {
+  if (!list) return state.lists[0];
+  const n = normName(list);
+  return state.lists.find(l => l.id === list || normName(l.name) === n)
+    || state.lists.find(l => normName(l.name).includes(n));
+}
+
+// Lägg till en eller flera varor (fritext). Returnerar vad som hände.
+export async function addText({ text, items: arr, listId, list, by, cat }) {
+  const state = await getState({ prune: false });
+  const L = resolveList(state, listId || list);
+  if (!L) throw new Error(`Hittar ingen lista som heter "${list || listId}"`);
+  const raws = arr && arr.length ? arr.flatMap(t => splitItems(t)) : splitItems(text);
+  const who = capitalize(String(by || '').trim()).slice(0, 30) || 'Någon';
+  const added = [], existed = [], cmds = [];
+  const now = Date.now();
+  for (const raw of raws) {
+    const p = parseItem(raw);
+    if (!p) continue;
+    if (cat && CATEGORIES.some(c => c.id === cat)) p.cat = cat;
+    const ex = state.items.find(i => i.listId === L.id && normName(i.name) === normName(p.name));
+    if (ex && !ex.checked) {
+      if (p.qty && p.qty !== ex.qty) { ex.qty = p.qty; cmds.push(['HSET', K.items, ex.id, JSON.stringify(ex)]); }
+      existed.push(ex.name);
+      continue;
+    }
+    const it = ex
+      ? { ...ex, qty: p.qty, checked: null, by: who, added: now }
+      : { id: id(), listId: L.id, name: p.name, qty: p.qty, cat: p.cat, by: who, added: now, checked: null };
+    state.items.push(it);
+    cmds.push(['HSET', K.items, it.id, JSON.stringify(it)]);
+    cmds.push(['ZINCRBY', K.freq, 1, it.name]);
+    added.push(it);
+  }
+  if (who !== 'Någon' && !/^(claude|chatgpt|siri|ai)$/i.test(who)) cmds.push(['HSET', K.people, who, now]);
+  if (cmds.length) { cmds.push(bump()); await pipe(cmds); }
+  return { list: L, added, existed };
+}
+
+async function getItem(itemId) {
+  const [v] = await pipe([['HGET', K.items, itemId]]);
+  return parse(v);
+}
+async function putItem(it) { await pipe([['HSET', K.items, it.id, JSON.stringify(it)], bump()]); }
+
+export async function setChecked(itemId, checked, by) {
+  const it = await getItem(itemId);
+  if (!it) return null;
+  it.checked = checked ? { at: Date.now(), by: by || '' } : null;
+  await putItem(it);
+  return it;
+}
+
+export async function updateItem(itemId, patch) {
+  const it = await getItem(itemId);
+  if (!it) return null;
+  if (patch.name != null) {
+    const p = parseItem(patch.name);
+    if (p) { it.name = p.name; if (!patch.cat) it.cat = p.cat; if (p.qty && patch.qty == null) it.qty = p.qty; }
+  }
+  if (patch.qty != null) it.qty = String(patch.qty).trim().slice(0, 20);
+  if (patch.cat && CATEGORIES.some(c => c.id === patch.cat)) it.cat = patch.cat;
+  await putItem(it);
+  return it;
+}
+
+export async function removeItems(ids) {
+  if (!ids.length) return;
+  await pipe([['HDEL', K.items, ...ids], bump()]);
+}
+
+export async function clearChecked(listId) {
+  const s = await getState({ prune: false });
+  const ids = s.items.filter(i => i.listId === listId && i.checked).map(i => i.id);
+  await removeItems(ids);
+}
+
+// Hitta varor via namn (för AI/Siri)
+export async function findByNames(names, list) {
+  const s = await getState({ prune: false });
+  const L = resolveList(s, list);
+  const found = [], missing = [];
+  for (const n of names.flatMap(x => splitItems(x))) {
+    const p = parseItem(n);
+    const q = normName(p ? p.name : n);
+    const cand = s.items.filter(i => (!L || i.listId === L.id));
+    const hit = cand.find(i => normName(i.name) === q) || cand.find(i => normName(i.name).includes(q) || q.includes(normName(i.name)));
+    if (hit) found.push(hit); else missing.push(n);
+  }
+  return { list: L, found, missing };
+}
+
+export async function addList(name, offers = false) {
+  const l = { id: id(), name: capitalize(String(name).trim()).slice(0, 40) || 'Ny lista', created: Date.now(), offers };
+  await pipe([['HSET', K.lists, l.id, JSON.stringify(l)], bump()]);
+  return l;
+}
+export async function updateList(listId, patch) {
+  const [v] = await pipe([['HGET', K.lists, listId]]);
+  const l = parse(v);
+  if (!l) return null;
+  if (patch.name) l.name = capitalize(String(patch.name).trim()).slice(0, 40);
+  if (patch.offers != null) l.offers = Boolean(patch.offers);
+  await pipe([['HSET', K.lists, l.id, JSON.stringify(l)], bump()]);
+  return l;
+}
+export async function removeList(listId) {
+  const s = await getState({ prune: false });
+  if (s.lists.length <= 1) throw new Error('Den sista listan kan inte tas bort');
+  const ids = s.items.filter(i => i.listId === listId).map(i => i.id);
+  const cmds = [['HDEL', K.lists, listId]];
+  if (ids.length) cmds.push(['HDEL', K.items, ...ids]);
+  cmds.push(bump());
+  await pipe(cmds);
+}
+
+export async function forgetFrequent(name) {
+  await pipe([['ZREM', K.freq, name], bump()]);
+}
+
+export async function setPrefs(text) {
+  await pipe([['SET', K.prefs, String(text || '').slice(0, 20000)], bump()]);
+}
+export async function setStores(stores) {
+  const clean = (stores || []).filter(s => s && s.name).map(s => ({
+    id: s.id || normName(s.name).replace(/[^a-z0-9åäö]+/g, '-'), name: String(s.name).slice(0, 60), chain: s.chain || '', storeId: s.storeId || '',
+  }));
+  await pipe([['SET', K.stores, JSON.stringify(clean)], bump()]);
+  return clean;
+}
+
+export async function saveOffers(storeName, offers) {
+  const s = await getState({ prune: false });
+  const n = normName(storeName);
+  const st = s.stores.find(x => x.id === storeName || normName(x.name) === n) || s.stores.find(x => normName(x.name).includes(n) || n.includes(normName(x.name)));
+  const storeId = st ? st.id : n.replace(/[^a-z0-9åäö]+/g, '-');
+  const rec = {
+    storeId, store: st ? st.name : capitalize(storeName), updated: Date.now(),
+    items: (offers || []).slice(0, 40).map(o => ({
+      id: id(),
+      name: capitalize(String(o.namn || o.name || '').slice(0, 80)),
+      price: String(o.pris || o.price || '').slice(0, 40),
+      info: String(o.info || o.beskrivning || '').slice(0, 160),
+      validTo: String(o.giltig_till || o.validTo || '').slice(0, 20),
+      item: String(o.vara || o.item || o.namn || o.name || '').slice(0, 60),
+      why: String(o.varfor || o.why || '').slice(0, 120),
+    })).filter(o => o.name),
+  };
+  await pipe([['HSET', K.offers, storeId, JSON.stringify(rec)], bump()]);
+  return rec;
+}
+export async function removeOffer(storeId, offerId) {
+  const [v] = await pipe([['HGET', K.offers, storeId]]);
+  const rec = parse(v);
+  if (!rec) return;
+  rec.items = rec.items.filter(o => o.id !== offerId);
+  await pipe([['HSET', K.offers, storeId, JSON.stringify(rec)], bump()]);
+}
+
+export function catName(id) {
+  const c = CATEGORIES.find(c => c.id === id);
+  return c ? c.name : 'Övrigt';
+}

@@ -1,0 +1,11 @@
+{
+  "outputDirectory": "public",
+  "headers": [
+    { "source": "/(.*)", "headers": [
+      { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
+      { "key": "Referrer-Policy", "value": "no-referrer" },
+      { "key": "X-Content-Type-Options", "value": "nosniff" }
+    ] },
+    { "source": "/(app.js|app.css|parse.js|index.html)", "headers": [ { "key": "Cache-Control", "value": "no-cache" } ] }
+  ]
+}
