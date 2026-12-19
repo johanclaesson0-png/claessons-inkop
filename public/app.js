@@ -516,14 +516,19 @@ function renderRecipes() {
   h += `<div class="rgrid">${arr.map(r => `<button class="rcard" data-rid="${esc(r.id)}">
       ${r.image ? `<img src="${esc(r.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<span class="remoji">${recipeEmoji(r)}</span>`}
       <span class="rt">${esc(r.title)}</span>
-      <span class="rm">${[r.time, r.portions && r.portions.replace(/\D*$/, '') + ' port', r.ingredients.length + ' ingr'].filter(Boolean).map(esc).join(' · ')}</span></button>`).join('')}</div>`;
+      <span class="rm">${[r.time, portionsShort(r.portions), r.ingredients.length + ' ingr'].filter(Boolean).map(esc).join(' · ')}</span></button>`).join('')}</div>`;
   const had = document.activeElement && document.activeElement.id === 'rSearch';
   el.innerHTML = h;
   if (had) { const i = $('#rSearch'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
 }
+function portionsShort(p) {
+  p = String(p || '').split(',')[0].trim();
+  if (!p) return '';
+  return /^[\d\s–-]+$/.test(p) ? p + ' port' : p.replace(/portioner?/, 'port');
+}
 function recipeEmoji(r) {
   const t = normName(r.title + ' ' + (r.tags || []).join(' '));
-  return /kyckling/.test(t) ? '🍗' : /fisk|lax|torsk|räk/.test(t) ? '🐟' : /pasta|spagetti|lasagn/.test(t) ? '🍝' : /soppa/.test(t) ? '🍲'
+  return /granola|müsli/.test(t) ? '🥣' : /våffl/.test(t) ? '🧇' : /pannkak/.test(t) ? '🥞' : /frall|bulle/.test(t) ? '🥯' : /kyckling|chicken/.test(t) ? '🍗' : /fisk|lax|torsk|räk/.test(t) ? '🐟' : /pasta|spagetti|lasagn/.test(t) ? '🍝' : /soppa/.test(t) ? '🍲'
     : /taco|burrito|tortilla/.test(t) ? '🌮' : /pizza/.test(t) ? '🍕' : /kaka|tårta|bulle|dessert|paj/.test(t) ? '🍰' : /sallad|vegetar|veg/.test(t) ? '🥗'
     : /färs|köttbull|biff|burgare/.test(t) ? '🍔' : /bröd|fralla/.test(t) ? '🍞' : /gryta|curry|wok/.test(t) ? '🥘' : '🍽️';
 }
@@ -540,7 +545,7 @@ function recipeSheet(rid) {
   const steps = String(r.steps || '').split(/\n+/).map(x => x.trim()).filter(Boolean);
   openSheet(`${r.image ? `<img class="rimg" src="${esc(r.image)}" alt="" referrerpolicy="no-referrer">` : ''}
     <h2>${esc(r.title)}</h2>
-    <p class="hint">${[r.portions && esc(r.portions) + ' portioner', r.time && esc(r.time), (r.tags || []).map(esc).join(', ')].filter(Boolean).join(' · ')}${r.url ? ` · <a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">Originalet ↗</a>` : ''}</p>
+    <p class="hint">${[r.portions && esc(/^[\d\s–-]+$/.test(r.portions) ? r.portions + ' portioner' : r.portions), r.time && esc(r.time), (r.tags || []).map(esc).join(', ')].filter(Boolean).join(' · ')}${r.url ? ` · <a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">Originalet ↗</a>` : ''}</p>
     ${r.ingredients.length ? `<h3>Ingredienser</h3><p class="hint">Bocka ur det ni redan har hemma.</p>
       <div class="ingr">${r.ingredients.map((x, n) => { const p = parseItem(x); const off = p && PANTRY.test(p.name);
         return `<label class="irow"><input type="checkbox" data-i="${n}" ${off ? '' : 'checked'}><span>${esc(x)}</span></label>`; }).join('')}</div>
