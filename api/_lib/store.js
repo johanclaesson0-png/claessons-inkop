@@ -10,6 +10,7 @@ const K = {
   offers: P + 'offers', prefs: P + 'prefs', people: P + 'people', stores: P + 'stores', stats: P + 'stats',
   catmap: P + 'catmap', // familjens egna kopplingar vara -> kategori (vinner alltid)
   catai: P + 'catai',   // svar från AI-reserven, sparas så att samma vara inte frågas igen
+  recipes: P + 'recipes', // receptsamlingen: id -> recept (JSON)
 };
 
 // --- topplista: räknar per person och vecka/månad/totalt ---
@@ -108,11 +109,12 @@ function resolveList(state, list) {
 }
 
 // Lägg till en eller flera varor (fritext). Returnerar vad som hände.
-export async function addText({ text, items: arr, listId, list, by, cat }) {
+export async function addText({ text, items: arr, listId, list, by, cat, whole }) {
   const state = await getState({ prune: false });
   const L = resolveList(state, listId || list);
   if (!L) throw new Error(`Hittar ingen lista som heter "${list || listId}"`);
-  const raws = arr && arr.length ? arr.flatMap(t => splitItems(t)) : splitItems(text);
+  // whole: varje rad är en vara (t.ex. receptingredienser med kommatecken i)
+  const raws = arr && arr.length ? (whole ? arr.map(t => String(t).trim()).filter(Boolean) : arr.flatMap(t => splitItems(t))) : splitItems(text);
   const who = capitalize(String(by || '').trim()).slice(0, 30) || 'Någon';
   const added = [], existed = [], cmds = [];
   const now = Date.now();
@@ -300,3 +302,51 @@ export function catName(id) {
 
 // nollställ topplistan (alla perioder)
 export async function resetStats() { await pipe([['DEL', K.stats]]); }
+
+// --- receptsamling ---
+const clip = (v, n) => String(v ?? '').trim().slice(0, n);
+function cleanRecipe(r, old = {}) {
+  const lines = (v) => (Array.isArray(v) ? v : String(v || '').split('\n')).map(x => clip(x, 300)).filter(Boolean);
+  const steps = Array.isArray(r.steps) ? r.steps.map(x => clip(x, 2000)).filter(Boolean).join('\n\n') : clip(r.steps, 20000);
+  return {
+    ...old,
+    title: clip(r.title, 160) || old.title || 'Recept',
+    portions: clip(r.portions, 40) || old.portions || '',
+    ingredients: r.ingredients !== undefined ? lines(r.ingredients).slice(0, 120) : (old.ingredients || []),
+    steps: r.steps !== undefined ? steps : (old.steps || ''),
+    url: r.url !== undefined ? clip(r.url, 600) : (old.url || ''),
+    image: r.image !== undefined ? clip(r.image, 600) : (old.image || ''),
+    tags: r.tags !== undefined ? lines(r.tags).slice(0, 12).map(t => t.toLowerCase()) : (old.tags || []),
+    time: r.time !== undefined ? clip(r.time, 40) : (old.time || ''),
+    note: r.note !== undefined ? clip(r.note, 2000) : (old.note || ''),
+    srcId: clip(r.srcId, 80) || old.srcId || '',
+  };
+}
+export async function listRecipes() {
+  const [raw] = await pipe([['HGETALL', K.recipes]]);
+  return Object.values(hashToObj(raw)).map(parse).filter(Boolean).sort((a, b) => a.title.localeCompare(b.title, 'sv'));
+}
+// Sparar/uppdaterar recept. Samma id, samma källa-id (t.ex. från Matlistan) eller samma titel = uppdatering.
+export async function saveRecipes(arr, by) {
+  const all = await listRecipes();
+  const who = capitalize(String(by || '').trim()).slice(0, 30) || 'Någon';
+  const saved = [], cmds = [];
+  for (const r of arr || []) {
+    if (!r || !String(r.title || '').trim()) continue;
+    const t = normName(r.title);
+    const old = (r.id && all.find(x => x.id === r.id)) || (r.srcId && all.find(x => x.srcId && x.srcId === String(r.srcId))) || all.find(x => normName(x.title) === t);
+    const rec = cleanRecipe(r, old || { id: id(), added: Date.now(), by: who });
+    rec.updated = Date.now();
+    if (!old) all.push(rec);
+    cmds.push(['HSET', K.recipes, rec.id, JSON.stringify(rec)]);
+    saved.push({ ...rec, isNew: !old });
+  }
+  if (cmds.length) await pipe(cmds);
+  return saved;
+}
+export async function removeRecipe(rid) { await pipe([['HDEL', K.recipes, rid]]); }
+export async function findRecipe(q) {
+  const all = await listRecipes();
+  const n = normName(q || '');
+  return all.find(r => r.id === q) || all.find(r => normName(r.title) === n) || all.find(r => normName(r.title).includes(n));
+}

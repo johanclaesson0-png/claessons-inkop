@@ -16,7 +16,7 @@
 <link rel="apple-touch-icon" href="/icon-180.png">
 <link rel="icon" href="/icon.svg" type="image/svg+xml"><link rel="icon" href="/icon-192.png" sizes="192x192">
 <link rel="stylesheet" href="/app.css">
-<script>try{var L=JSON.parse(localStorage.getItem('ci_look')||'{}'),d=document.documentElement;for(var k in L)if(L[k])d.dataset[k]=L[k];}catch(e){}</script>
+<script>try{var L=JSON.parse(localStorage.getItem('ci_look')||'{}'),d=document.documentElement;for(var k in L)if(L[k])d.dataset[k]=L[k];d.dataset.page=localStorage.getItem('ci_page')||'lista';}catch(e){}</script>
 </head>
 <body>
 <div class="aurora" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
@@ -37,6 +37,7 @@
 
   <main id="list" class="list"></main>
   <section id="offers" class="offers"></section>
+  <section id="recipes" class="recipes"></section>
   <div class="bottomspace"></div>
 </div>
 
@@ -50,6 +51,11 @@
   </form>
 </div>
 
+<nav class="tabbar" aria-label="Sidor">
+  <button data-page="lista" aria-label="Inköpslista"><span class="ti">🛒</span><span>Lista</span></button>
+  <button data-page="erbj" aria-label="Erbjudanden"><span class="ti">🏷️</span><span>Erbjudanden</span></button>
+  <button data-page="recept" aria-label="Recept"><span class="ti">📖</span><span>Recept</span></button>
+</nav>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 <div id="sheetBg" class="sheetbg" hidden></div>
 <div id="sheet" class="sheet" role="dialog" aria-modal="true" hidden></div>

@@ -116,8 +116,8 @@ const NUMWORDS = {
   en: 1, ett: 1, två: 2, tre: 3, fyra: 4, fem: 5, sex: 6, sju: 7, åtta: 8, nio: 9, tio: 10,
   elva: 11, tolv: 12, 'ett par': 2, några: null,
 };
-const UNITS = 'st|stycken|kg|kilo|g|gram|hg|l|liter|dl|cl|ml|paket|pkt|förp|förpackning(?:ar)?|burk(?:ar)?|flask(?:a|or)|pås(?:e|ar)|ask(?:ar)?|klas(?:e|ar)|knippe(?:n)?|bit(?:ar)?|rull(?:e|ar)|tub(?:er)?|back(?:ar)?|limp(?:a|or)|frp';
-const NUM = `(\\d+(?:[.,]\\d+)?|${Object.keys(NUMWORDS).filter(k => NUMWORDS[k]).join('|')})`;
+const UNITS = 'st|stycken|kg|kilo|g|gram|hg|l|liter|dl|cl|ml|paket|pkt|förp|förpackning(?:ar)?|burk(?:ar)?|flask(?:a|or)|pås(?:e|ar)|ask(?:ar)?|klas(?:e|ar)|knippe(?:n)?|bit(?:ar)?|rull(?:e|ar)|tub(?:er)?|back(?:ar)?|limp(?:a|or)|frp|tsk|msk|krm|nypa|klyft(?:a|or)|skiv(?:a|or)|kruk(?:a|or)|fp|cm';
+const NUM = `((?:\\d+\\s*)?[½¼¾⅓⅔]|\\d+\\/\\d+|\\d+(?:[.,]\\d+)?(?:\\s*[-–]\\s*\\d+(?:[.,]\\d+)?)?|${Object.keys(NUMWORDS).filter(k => NUMWORDS[k]).join('|')})`;
 const RE_PRE = new RegExp(`^${NUM}\\s*(?:(${UNITS})\\.?\\s+)?(?:x\\s+)?(.+)$`, 'i');
 const RE_POST = new RegExp(`^(.+?)\\s+(?:x\\s*)?${NUM}\\s*(${UNITS})?\\.?$`, 'i');
 const RE_POSTX = /^(.+?)\s+x\s*(\d+)$/i;
@@ -125,7 +125,7 @@ const RE_POSTX = /^(.+?)\s+x\s*(\d+)$/i;
 function numVal(n) {
   const low = n.toLowerCase();
   if (low in NUMWORDS) return String(NUMWORDS[low]);
-  return n.replace('.', ',');
+  return n.replace('.', ',').replace(/\s*[-–]\s*/, '–').replace(/\s+/g, ' ');
 }
 
 export function capitalize(s) {
@@ -136,6 +136,7 @@ export function capitalize(s) {
 // "2 äpplen" -> { name: 'Äpplen', qty: '2' }, "1 kg potatis" -> qty '1 kg'
 export function parseItem(raw) {
   let text = String(raw || '').replace(/\s+/g, ' ').trim().replace(/[.!]+$/, '');
+  text = text.replace(/^(?:ca\.?|cirka|ungefär|c:a)\s+/i, '');
   if (!text) return null;
   let qty = '';
   let m = text.match(RE_POSTX);

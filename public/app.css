@@ -379,3 +379,56 @@ input, textarea, select { font: inherit; color: inherit; }
 :root[data-style=ren] .bottomspace { height: calc(30px + env(safe-area-inset-bottom)); background: var(--bg); }
 :root[data-style=ren] .addbar input { flex: 1 1 auto; min-width: 0; width: auto; }
 :root[data-style=ren] .addbar { display: flex; align-items: center; width: 100%; }
+
+/* =========================================================
+   SIDOR: Lista / Erbjudanden / Recept + flikrad längst ner
+   ========================================================= */
+.tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 35; display: flex; justify-content: center; gap: 4px;
+  padding: 6px 10px calc(6px + env(safe-area-inset-bottom)); background: var(--bg); box-shadow: 0 -1px 0 var(--line); }
+.tabbar button { flex: 1; max-width: 200px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0 4px; border-radius: 14px;
+  font-size: .72rem; font-weight: 650; color: var(--muted); }
+.tabbar .ti { font-size: 1.35rem; line-height: 1; filter: grayscale(1); opacity: .6; transition: transform .2s; }
+.tabbar button.on { color: var(--violet); background: color-mix(in srgb, var(--violet) 10%, transparent); }
+.tabbar button.on .ti { filter: none; opacity: 1; transform: scale(1.08); }
+:root[data-style=fun] .tabbar { background: var(--glass2); backdrop-filter: blur(30px) saturate(1.8); -webkit-backdrop-filter: blur(30px) saturate(1.8); }
+/* skrivfältet ligger ovanför flikraden */
+.dock { bottom: calc(58px + env(safe-area-inset-bottom)); padding-bottom: 8px; }
+.bottomspace { height: calc(180px + env(safe-area-inset-bottom)); }
+:root[data-style=ren] .bottomspace { height: calc(90px + env(safe-area-inset-bottom)); }
+
+/* vad som syns på vilken sida */
+:root:not([data-page=lista]) #chips, :root:not([data-page=lista]) #list, :root:not([data-page=lista]) .dock,
+:root:not([data-page=lista]) .stat, :root:not([data-page=lista]) .prog, :root:not([data-page=lista]) .title svg { display: none !important; }
+:root:not([data-page=erbj]) #offers { display: none; }
+:root:not([data-page=recept]) #recipes { display: none; }
+:root:not([data-page=lista]) .title { cursor: default; }
+:root:not([data-page=lista]) .bottomspace { height: calc(90px + env(safe-area-inset-bottom)); }
+:root[data-page=erbj] .offers { margin-top: 8px; }
+:root[data-page=erbj] .offhead h2 { display: none; }
+:root[data-style=ren][data-page=erbj] .offers { border-top: 0; }
+
+/* recept */
+.recipes { padding: 6px 14px 0; }
+.rhead { display: flex; gap: 8px; margin: 4px 0 10px; }
+.rhead input { flex: 1; min-width: 0; height: 46px; border-radius: 14px; border: 1px solid var(--line); background: var(--field, var(--glass)); padding: 0 14px; font-size: max(16px, 1rem); outline: none; color: var(--text); }
+.rhead .btn { flex: none; height: 46px; padding: 0 16px; }
+.rtags { display: flex; gap: 8px; overflow-x: auto; padding: 0 0 12px; scrollbar-width: none; }
+.rtags::-webkit-scrollbar { display: none; }
+.rtags .chip { flex: none; }
+.rgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.rcard { display: flex; flex-direction: column; text-align: left; border-radius: 18px; overflow: hidden; background: var(--glass2, var(--bg)); border: 1px solid var(--line); min-height: 100%; }
+.rcard img, .rcard .remoji { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; display: grid; place-items: center; font-size: 2.6rem; background: color-mix(in srgb, var(--violet) 10%, var(--bg)); }
+.rcard .rt { padding: 9px 11px 2px; font-weight: 700; font-size: .98rem; line-height: 1.25; color: var(--text); }
+.rcard .rm { padding: 0 11px 11px; font-size: .74rem; color: var(--muted); }
+.rimg { width: calc(100% + 40px); margin: -10px -20px 6px; max-height: 240px; object-fit: cover; display: block; }
+.ingr { display: flex; flex-direction: column; margin: 4px 0 14px; }
+.irow { display: flex !important; align-items: center; gap: 12px; padding: 10px 2px; margin: 0 !important; border-bottom: 1px solid var(--line); font-size: 1rem !important; font-weight: 500 !important; color: var(--text) !important; cursor: pointer; }
+.irow input { width: 22px; height: 22px; accent-color: var(--violet); flex: none; }
+.irow input:not(:checked) + span { color: var(--muted); text-decoration: line-through; }
+.btn.wide { width: 100%; height: 52px; font-size: 1.02rem; }
+.btn:disabled { opacity: .5; }
+.steps li { margin: 0 0 10px; color: var(--text); font-size: .98rem; line-height: 1.45; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+:root[data-style=ren] .recipes { background: var(--bg); min-height: 70vh; padding-top: 14px; border-radius: 22px 22px 0 0; }
+:root[data-style=ren] .rcard { background: var(--bg); }
+:root[data-style=ren] .dock { bottom: auto; padding-bottom: 18px; }

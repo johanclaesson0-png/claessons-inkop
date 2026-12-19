@@ -3,6 +3,7 @@
 import { authorized, send, readBody } from './_lib/http.js';
 import * as S from './_lib/store.js';
 import { fetchOffers } from './_lib/offers.js';
+import { normName } from '../shared/parse.js';
 
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 
@@ -101,6 +102,55 @@ const TOOLS = [
       required: ['butik', 'erbjudanden'],
     },
   },
+  {
+    name: 'spara_recept',
+    description: 'Sparar ett eller flera recept i familjens receptsamling i appen (t.ex. recept som flyttas över från Matlistan, eller ett recept användaren skickar). Ett recept med samma matlistan_id eller samma titel uppdateras i stället för att dubbleras. Skicka gärna 10–25 recept per anrop vid en större överföring.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        recept: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              titel: { type: 'string' },
+              portioner: { type: 'string', description: 'T.ex. "4" eller "4 portioner"' },
+              ingredienser: { type: 'array', items: { type: 'string' }, description: 'En rad per ingrediens med mängd, t.ex. "2 dl vispgrädde"' },
+              instruktioner: { type: 'string', description: 'Tillagningen, stegen separerade med radbrytning' },
+              url: { type: 'string', description: 'Länk till originalreceptet' },
+              bild: { type: 'string', description: 'Bild-URL' },
+              taggar: { type: 'array', items: { type: 'string' }, description: 'T.ex. ["vegetariskt", "snabbt"]' },
+              tid: { type: 'string', description: 'Tillagningstid, t.ex. "30 min"' },
+              anteckning: { type: 'string', description: 'Familjens egna anteckningar/ändringar' },
+              matlistan_id: { type: 'string', description: 'Receptets id i Matlistan, om det kommer därifrån' },
+            },
+            required: ['titel'],
+          },
+        },
+        av: { type: 'string', description: 'Vem som sparar, t.ex. "Johan"' },
+      },
+      required: ['recept'],
+    },
+  },
+  {
+    name: 'visa_recept',
+    description: 'Söker i familjens receptsamling. Utan sökord listas alla recepttitlar. Med ett exakt namn (eller id) visas hela receptet med ingredienser och instruktioner.',
+    inputSchema: { type: 'object', properties: { sok: { type: 'string', description: 'Sökord eller receptets namn (valfritt)' } } },
+  },
+  {
+    name: 'recept_till_listan',
+    description: 'Lägger ett recepts ingredienser på inköpslistan. Utelämna ingredienser som familjen säkert redan har (salt, peppar, vatten) om inte användaren säger annat.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        recept: { type: 'string', description: 'Receptets namn' },
+        ingredienser: { type: 'array', items: { type: 'string' }, description: 'Valfritt: bara dessa rader (annars alla)' },
+        lista: { type: 'string', description: 'Listans namn (valfritt)' },
+        av: { type: 'string' },
+      },
+      required: ['recept'],
+    },
+  },
 ];
 
 const text = (t) => ({ content: [{ type: 'text', text: t }] });
@@ -180,6 +230,35 @@ async function callTool(name, a = {}) {
       const rec = await S.saveOffers(a.butik, a.erbjudanden || []);
       return text(`Sparade ${rec.items.length} erbjudanden för ${rec.store}.`);
     }
+    case 'spara_recept': {
+      const arr = (Array.isArray(a.recept) ? a.recept : [a.recept]).filter(Boolean).map(r => ({
+        title: r.titel, portions: r.portioner, ingredients: r.ingredienser, steps: r.instruktioner, url: r.url,
+        image: r.bild, tags: r.taggar, time: r.tid, note: r.anteckning, srcId: r.matlistan_id ? 'ml:' + r.matlistan_id : undefined,
+      }));
+      const saved = await S.saveRecipes(arr, a.av || 'Claude');
+      const nya = saved.filter(r => r.isNew).length;
+      return text(`Sparade ${saved.length} recept (${nya} nya, ${saved.length - nya} uppdaterade): ${saved.map(r => r.title).join(', ')}.`);
+    }
+    case 'visa_recept': {
+      const all = await S.listRecipes();
+      if (!all.length) return text('Receptsamlingen är tom.');
+      const q = String(a.sok || '').trim();
+      const hit = q && await S.findRecipe(q);
+      if (hit && (normName(hit.title) === normName(q) || hit.id === q)) {
+        return text([`# ${hit.title}`, hit.portions && `Portioner: ${hit.portions}`, hit.time && `Tid: ${hit.time}`, hit.url && `Källa: ${hit.url}`,
+          '\n## Ingredienser', ...hit.ingredients.map(x => '- ' + x), hit.steps && '\n## Gör så här\n' + hit.steps, hit.note && '\n## Anteckning\n' + hit.note].filter(Boolean).join('\n'));
+      }
+      const n = normName(q);
+      const res = q ? all.filter(r => normName([r.title, ...(r.tags || []), ...(r.ingredients || [])].join(' ')).includes(n)) : all;
+      return text(`${res.length} av ${all.length} recept:\n` + res.map(r => `- ${r.title}${r.tags?.length ? ' (' + r.tags.join(', ') + ')' : ''}`).join('\n'));
+    }
+    case 'recept_till_listan': {
+      const r = await S.findRecipe(a.recept);
+      if (!r) return text(`Hittar inget recept som heter "${a.recept}".`);
+      const rows = Array.isArray(a.ingredienser) && a.ingredienser.length ? a.ingredienser : r.ingredients;
+      const res = await S.addText({ items: rows, list: a.lista, by: a.av || 'Claude', whole: true });
+      return text(`Från "${r.title}" lade jag till på "${res.list.name}": ${res.added.map(i => (i.qty ? i.qty + ' ' : '') + i.name).join(', ') || 'inget nytt'}.${res.existed.length ? ' Fanns redan: ' + res.existed.join(', ') + '.' : ''}`);
+    }
     default:
       throw Object.assign(new Error('Okänt verktyg: ' + name), { code: -32602 });
   }
@@ -196,7 +275,7 @@ async function handle(msg) {
         protocolVersion: v,
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: 'claessons-inkop', title: 'Claessons inköp', version: '1.0.0' },
-        instructions: 'Familjen Claessons gemensamma inköpslista. Använd lagg_till när användaren vill handla något. Skriv varunamn på svenska.',
+        instructions: 'Familjen Claessons gemensamma inköpslista och receptsamling. Använd lagg_till när användaren vill handla något. Skriv varunamn på svenska. Recept sparas med spara_recept och läggs på listan med recept_till_listan.',
       };
     } else if (method === 'ping') result = {};
     else if (method === 'tools/list') result = { tools: TOOLS };

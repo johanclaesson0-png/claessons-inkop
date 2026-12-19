@@ -8,6 +8,7 @@ export default guard(async (req, res) => {
   let extra = {};
   switch (b.op) {
     case 'add': extra = await S.addText({ text: b.text, listId: b.listId, by: b.by, cat: b.cat }); break;
+    case 'addItems': extra = await S.addText({ items: b.items, listId: b.listId, by: b.by, whole: true }); break;
     case 'check': await S.setChecked(b.id, true, b.by); break;
     case 'uncheck': await S.setChecked(b.id, false); break;
     case 'update': await S.updateItem(b.id, { name: b.name, qty: b.qty, cat: b.cat }); break;

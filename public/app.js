@@ -2,7 +2,7 @@ import { parseItem, splitItems, normName, stem, categorize, CATEGORIES, matchOff
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const LS = { key: 'ci_key', name: 'ci_name', list: 'ci_list', look: 'ci_look', store: 'ci_store' };
+const LS = { key: 'ci_key', name: 'ci_name', list: 'ci_list', look: 'ci_look', store: 'ci_store', page: 'ci_page' };
 const CAT = Object.fromEntries(CATEGORIES.map(c => [c.id, c]));
 const CORD = Object.fromEntries(CATEGORIES.map((c, n) => [c.id, n]));
 
@@ -19,6 +19,10 @@ let curList = localStorage.getItem(LS.list) || '';
 let pending = 0;
 let offerFilter = 'all';
 let curStore = localStorage.getItem(LS.store) || '';
+let page = localStorage.getItem(LS.page) || 'lista';
+if (!['lista', 'erbj', 'recept'].includes(page)) page = 'lista';
+let R = null;            // receptsamlingen (hämtas när receptsidan öppnas)
+let recQ = '';           // sökord på receptsidan
 
 // --- utseende per telefon (sparas bara lokalt, inga konton behövs) ---
 let look = {};
@@ -111,8 +115,9 @@ function render() {
   const L = list();
   curList = L.id;
   localStorage.setItem(LS.list, curList);
-  $('#listName').textContent = L.name;
-  document.title = L.name + ' – Claessons inköp';
+  $('#listName').textContent = page === 'erbj' ? 'Erbjudanden' : page === 'recept' ? 'Recept' : L.name;
+  document.title = $('#listName').textContent + ' – Claessons inköp';
+  document.querySelectorAll('.tabbar [data-page]').forEach(b => b.classList.toggle('on', b.dataset.page === page));
   const items = S.items.filter(i => i.listId === L.id);
   const open = items.filter(i => !i.checked);
   const done = items.filter(i => i.checked).sort((a, b) => b.checked.at - a.checked.at);
@@ -155,6 +160,7 @@ function render() {
   fresh.clear();
 
   renderOffers(L, offers, onNames);
+  if (page === 'recept') renderRecipes();
 }
 
 function itemHtml(i, deals) {
@@ -171,7 +177,6 @@ function itemHtml(i, deals) {
 }
 
 function renderOffers(L, offers, onNames) {
-  if (!L.offers) { $('#offers').innerHTML = ''; return; }
   const stores = (S.stores || []);
   const byStore = new Map();
   for (const o of offers) { if (!byStore.has(o.storeId)) byStore.set(o.storeId, []); byStore.get(o.storeId).push(o); }
@@ -180,7 +185,7 @@ function renderOffers(L, offers, onNames) {
   const known = new Set(stores.map(s => s.id));
   const extra = [...byStore.keys()].filter(k => !known.has(k)).map(k => ({ id: k, name: byStore.get(k)[0].store }));
   const all = [...stores, ...extra].filter(s => byStore.has(s.id));
-  if (!all.length) { $('#offers').innerHTML = ''; return; }
+  if (!all.length) { $('#offers').innerHTML = `<div class="empty"><div class="big">🏷️</div><h3>Inga erbjudanden just nu</h3><p>Veckans erbjudanden läses in automatiskt varje måndag morgon.</p></div>`; return; }
   if (curStore !== 'all' && !all.some(s => s.id === curStore)) curStore = all[0].id;
   const total = filtered(offers).length;
   let h = `<div class="offhead"><h2><span>🔥 Veckans fynd</span></h2>
@@ -422,6 +427,113 @@ $('#offers').addEventListener('click', (e) => {
   }
 });
 
+
+// --- sidor: Lista / Erbjudanden / Recept ---
+function setPage(p) {
+  page = p; localStorage.setItem(LS.page, p);
+  document.documentElement.dataset.page = p;
+  closeSheet(); render(); scrollTo(0, 0);
+  if (p === 'recept') loadRecipes();
+}
+document.querySelector('.tabbar').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-page]'); if (b && b.dataset.page !== page) { buzz(8); setPage(b.dataset.page); }
+});
+
+// --- recept ---
+const PANTRY = /^(salt|flingsalt|havssalt|svartpeppar|peppar|vitpeppar|vatten|kokande vatten|ljummet vatten|olja|matolja|rapsolja|is)$/i;
+async function loadRecipes() {
+  try { R = (await api('/api/recipes')).recipes; renderRecipes(); } catch (e) { if (e.message !== '401') toast('Kunde inte hämta recepten'); }
+}
+async function recipeOp(body) {
+  try { R = (await api('/api/recipes', body)).recipes; renderRecipes(); return true; } catch { toast('Kunde inte spara – kontrollera nätet'); return false; }
+}
+function renderRecipes() {
+  const el = $('#recipes');
+  if (!R) { el.innerHTML = `<div class="empty"><div class="big">📖</div><p>Hämtar recept…</p></div>`; return; }
+  const n = normName(recQ);
+  const arr = n ? R.filter(r => normName([r.title, ...(r.tags || []), ...(r.ingredients || [])].join(' ')).includes(n)) : R;
+  const tags = [...new Set(R.flatMap(r => r.tags || []))].slice(0, 14);
+  let h = `<div class="rhead"><input id="rSearch" type="search" placeholder="Sök recept eller ingrediens…" value="${esc(recQ)}"><button class="btn primary" id="rNew">＋ Nytt</button></div>`;
+  if (tags.length) h += `<div class="rtags">${tags.map(t => `<button class="chip ${n === t ? 'on' : ''}" data-tag="${esc(t)}">${esc(t)}</button>`).join('')}</div>`;
+  if (!R.length) {
+    h += `<div class="empty"><div class="big">📖</div><h3>Inga recept än</h3>
+      <p>Lägg till ett eget recept med <b>＋ Nytt</b>, eller flytta över era recept från Matlistan (se ⚙️ → Recept från Matlistan).</p></div>`;
+  } else if (!arr.length) h += `<div class="empty"><p>Inget recept matchar ”${esc(recQ)}”.</p></div>`;
+  h += `<div class="rgrid">${arr.map(r => `<button class="rcard" data-rid="${esc(r.id)}">
+      ${r.image ? `<img src="${esc(r.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<span class="remoji">${recipeEmoji(r)}</span>`}
+      <span class="rt">${esc(r.title)}</span>
+      <span class="rm">${[r.time, r.portions && r.portions.replace(/\D*$/, '') + ' port', r.ingredients.length + ' ingr'].filter(Boolean).map(esc).join(' · ')}</span></button>`).join('')}</div>`;
+  const had = document.activeElement && document.activeElement.id === 'rSearch';
+  el.innerHTML = h;
+  if (had) { const i = $('#rSearch'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
+}
+function recipeEmoji(r) {
+  const t = normName(r.title + ' ' + (r.tags || []).join(' '));
+  return /kyckling/.test(t) ? '🍗' : /fisk|lax|torsk|räk/.test(t) ? '🐟' : /pasta|spagetti|lasagn/.test(t) ? '🍝' : /soppa/.test(t) ? '🍲'
+    : /taco|burrito|tortilla/.test(t) ? '🌮' : /pizza/.test(t) ? '🍕' : /kaka|tårta|bulle|dessert|paj/.test(t) ? '🍰' : /sallad|vegetar|veg/.test(t) ? '🥗'
+    : /färs|köttbull|biff|burgare/.test(t) ? '🍔' : /bröd|fralla/.test(t) ? '🍞' : /gryta|curry|wok/.test(t) ? '🥘' : '🍽️';
+}
+$('#recipes').addEventListener('input', (e) => { if (e.target.id === 'rSearch') { recQ = e.target.value; renderRecipes(); } });
+$('#recipes').addEventListener('click', (e) => {
+  if (e.target.closest('#rNew')) return recipeEdit(null);
+  const t = e.target.closest('[data-tag]');
+  if (t) { recQ = normName(recQ) === t.dataset.tag ? '' : t.dataset.tag; renderRecipes(); return; }
+  const c = e.target.closest('[data-rid]');
+  if (c) recipeSheet(c.dataset.rid);
+});
+function recipeSheet(rid) {
+  const r = R.find(x => x.id === rid); if (!r) return;
+  const steps = String(r.steps || '').split(/\n+/).map(x => x.trim()).filter(Boolean);
+  openSheet(`${r.image ? `<img class="rimg" src="${esc(r.image)}" alt="" referrerpolicy="no-referrer">` : ''}
+    <h2>${esc(r.title)}</h2>
+    <p class="hint">${[r.portions && esc(r.portions) + ' portioner', r.time && esc(r.time), (r.tags || []).map(esc).join(', ')].filter(Boolean).join(' · ')}${r.url ? ` · <a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">Originalet ↗</a>` : ''}</p>
+    ${r.ingredients.length ? `<h3>Ingredienser</h3><p class="hint">Bocka ur det ni redan har hemma.</p>
+      <div class="ingr">${r.ingredients.map((x, n) => { const p = parseItem(x); const off = p && PANTRY.test(p.name);
+        return `<label class="irow"><input type="checkbox" data-i="${n}" ${off ? '' : 'checked'}><span>${esc(x)}</span></label>`; }).join('')}</div>
+      <button class="btn primary wide" id="rAdd">🛒 Lägg på listan</button>` : ''}
+    ${steps.length ? `<h3>Gör så här</h3><ol class="steps">${steps.map(x => `<li>${esc(x.replace(/^\d+[.)]\s*/, ''))}</li>`).join('')}</ol>` : ''}
+    ${r.note ? `<h3>Anteckning</h3><p>${esc(r.note)}</p>` : ''}
+    <div class="row"><button class="btn" id="rEdit">Ändra</button><button class="btn danger" id="rDel">Ta bort</button></div>`, (s) => {
+    const upd = () => { const k = s.querySelectorAll('.ingr input:checked').length; const b = s.querySelector('#rAdd'); if (b) { b.textContent = k ? `🛒 Lägg ${k} ${k === 1 ? 'vara' : 'varor'} på listan` : 'Inget valt'; b.disabled = !k; } };
+    s.querySelectorAll('.ingr input').forEach(i => i.onchange = upd); upd();
+    const add = s.querySelector('#rAdd');
+    if (add) add.onclick = async () => {
+      const rows = [...s.querySelectorAll('.ingr input:checked')].map(i => r.ingredients[i.dataset.i]);
+      closeSheet();
+      const res = await op({ op: 'addItems', items: rows, listId: list().id, by: me });
+      if (res) toast(`🛒 ${res.added.length} varor från ${r.title} på listan${res.existed.length ? ` (${res.existed.length} fanns redan)` : ''}`, 'Visa', () => setPage('lista'), true);
+    };
+    s.querySelector('#rEdit').onclick = () => recipeEdit(r);
+    s.querySelector('#rDel').onclick = async () => {
+      if (!confirm(`Ta bort ”${r.title}” ur receptsamlingen?`)) return;
+      closeSheet(); if (await recipeOp({ op: 'remove', id: r.id })) toast('Receptet är borttaget');
+    };
+  });
+}
+function recipeEdit(r) {
+  r = r || { title: '', portions: '', ingredients: [], steps: '', url: '', tags: [], time: '', note: '' };
+  openSheet(`<h2>${r.id ? 'Ändra recept' : 'Nytt recept'}</h2>
+    <label>Namn</label><input type="text" id="fT" value="${esc(r.title)}" placeholder="t.ex. Pannbiff med lök">
+    <div class="two"><div><label>Portioner</label><input type="text" id="fP" value="${esc(r.portions)}" placeholder="4"></div>
+      <div><label>Tid</label><input type="text" id="fTi" value="${esc(r.time)}" placeholder="30 min"></div></div>
+    <label>Ingredienser – en per rad</label><textarea id="fI" placeholder="500 g nötfärs&#10;2 gula lökar&#10;2 dl grädde">${esc(r.ingredients.join('\n'))}</textarea>
+    <label>Gör så här</label><textarea id="fS" placeholder="Ett steg per rad">${esc(r.steps)}</textarea>
+    <label>Taggar (kommatecken emellan)</label><input type="text" id="fG" value="${esc((r.tags || []).join(', '))}" placeholder="vardag, barnvänligt">
+    <label>Länk till originalet (valfritt)</label><input type="text" id="fU" value="${esc(r.url)}" placeholder="https://…">
+    <label>Egen anteckning (valfritt)</label><input type="text" id="fN" value="${esc(r.note)}">
+    <div class="row"><button class="btn" id="fC">Avbryt</button><button class="btn primary" id="fOk">Spara</button></div>`, (s) => {
+    s.querySelector('#fC').onclick = closeSheet;
+    s.querySelector('#fOk').onclick = async () => {
+      const v = (id) => s.querySelector(id).value.trim();
+      if (!v('#fT')) return toast('Skriv receptets namn');
+      const recipe = { id: r.id, title: v('#fT'), portions: v('#fP'), time: v('#fTi'), ingredients: v('#fI').split('\n'), steps: v('#fS'),
+        tags: v('#fG').split(',').map(x => x.trim()).filter(Boolean), url: v('#fU'), note: v('#fN') };
+      closeSheet();
+      if (await recipeOp({ op: 'save', recipe, by: me })) toast('📖 Receptet är sparat');
+    };
+  });
+}
+
 // --- ark ---
 function openSheet(html, bind) {
   $('#sheet').innerHTML = `<div class="grab"></div>` + html;
@@ -464,6 +576,7 @@ function editSheet(id) {
 }
 
 $('#listBtn').onclick = () => {
+  if (page !== 'lista') return;
   const L = list();
   openSheet(`<h2>Listor</h2>
     ${S.lists.map(l => `<button class="menuitem ${l.id === L.id ? 'cur' : ''}" data-l="${esc(l.id)}">${esc(l.name)} <span class="n">${S.items.filter(i => i.listId === l.id && !i.checked).length}</span></button>`).join('')}
@@ -535,6 +648,13 @@ $('#settingsBtn').onclick = () => {
 
     <h3>🤖 Android</h3>
     <p>Lägg till appen på hemskärmen via Chrome-menyn → <b>Lägg till på startskärmen</b>. Mikrofonen på tangentbordet fungerar för att prata in varor (”mjölk och ägg”).</p>
+
+    <h3>📖 Recept från Matlistan</h3>
+    <p>Har ni Matlistan Premium kan Claude flytta över alla sparade recept hit:</p>
+    <ol><li>I Claude: Inställningar → Kopplingar → <b>Lägg till anpassad koppling</b>. Namn: Matlistan, URL nedan. Logga in på Matlistan och godkänn – det räcker att den får <b>läsa</b>.</li>
+      <li>Se till att kopplingen <b>Claessons inköp</b> också är på.</li>
+      <li>Skriv i en ny chatt: <i>”Flytta över alla mina recept från Matlistan till Claessons inköp.”</i></li></ol>
+    <code class="code" id="sMl">https://mcp.alacart.io/mcp</code><button class="copy" data-copy="#sMl">Kopiera Matlistan-URL</button>
 
     <h3>✨ Claude & ChatGPT</h3>
     <p><b>Claude:</b> Inställningar → Kopplingar (Connectors) → <b>Lägg till anpassad koppling</b>. Namn: Claessons inköp, URL: nedan.<br>
@@ -624,6 +744,7 @@ async function start() {
   if (!KEY) return showKeyScreen();
   await load(true);
   if (!S) return;
+  if (page === 'recept') loadRecipes();
   if (!me) askName();
   setInterval(() => { if (!document.hidden) load(); }, 4000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
