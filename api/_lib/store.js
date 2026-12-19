@@ -297,3 +297,6 @@ export function catName(id) {
   const c = CATEGORIES.find(c => c.id === id);
   return c ? c.name : 'Övrigt';
 }
+
+// nollställ topplistan (alla perioder)
+export async function resetStats() { await pipe([['DEL', K.stats]]); }

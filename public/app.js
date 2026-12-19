@@ -541,14 +541,6 @@ $('#settingsBtn').onclick = () => {
     <b>ChatGPT:</b> Inställningar → Appar och kopplingar → Avancerat → Utvecklarläge → <b>Skapa</b>, URL: nedan, autentisering: ingen.</p>
     <code class="code" id="sMcp">${esc(mcp)}</code><button class="copy" data-copy="#sMcp">Kopiera kopplings-URL</button>
 
-    <h3>🏷️ Butiker för erbjudanden</h3>
-    <p>En butik per rad, i den ordning de ska visas. Erbjudanden läses in varje måndag.</p>
-    <textarea id="sStores" style="min-height:200px">${esc((S.stores || []).map(s => s.name).join('\n'))}</textarea>
-
-    <h3>❤️ Erbjudandeprofil</h3>
-    <p>Instruktionen AI:n följer när den väljer erbjudanden: vad ni gillar, recept, prisankare och butiker.</p>
-    <textarea id="sPrefs" style="min-height:260px">${esc(S.prefs || '')}</textarea>
-
     <div class="row"><button class="btn" id="sClose">Stäng</button><button class="btn primary" id="sSave">Spara</button></div>`, (s) => {
     s.querySelectorAll('[data-copy]').forEach(b => b.onclick = async () => {
       const t = s.querySelector(b.dataset.copy).textContent;
@@ -563,14 +555,6 @@ $('#settingsBtn').onclick = () => {
     s.querySelector('#sSave').onclick = async () => {
       const n = s.querySelector('#sName').value.trim();
       if (n) { me = n; localStorage.setItem(LS.name, me); }
-      const prefs = s.querySelector('#sPrefs').value;
-      if (prefs !== (S.prefs || '')) await op({ op: 'setPrefs', text: prefs });
-      const names = s.querySelector('#sStores').value.split('\n').map(x => x.trim()).filter(Boolean);
-      const cur = (S.stores || []).map(x => x.name);
-      if (names.join('|') !== cur.join('|')) {
-        const stores = names.map(n => S.stores.find(x => x.name === n) || { name: n });
-        await op({ op: 'setStores', stores });
-      }
       closeSheet(); render(); toast('✨ Sparat');
     };
   });

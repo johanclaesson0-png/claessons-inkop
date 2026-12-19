@@ -19,6 +19,7 @@ export default guard(async (req, res) => {
     case 'forgetFrequent': await S.forgetFrequent(b.name); break;
     case 'setPrefs': await S.setPrefs(b.text); break;
     case 'setStores': await S.setStores(b.stores); break;
+    case 'resetStats': await S.resetStats(); break;
     case 'removeOffer': await S.removeOffer(b.storeId, b.offerId); break;
     default: return send(res, 400, { error: 'Okänd operation' });
   }
