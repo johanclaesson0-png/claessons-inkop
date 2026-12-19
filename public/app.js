@@ -8,10 +8,10 @@ const CORD = Object.fromEntries(CATEGORIES.map((c, n) => [c.id, n]));
 
 // --- familjekod: från #k=... eller sparad ---
 let KEY = '';
-const hm = location.hash.match(/k=([A-Za-z0-9_-]+)/);
+const hm = location.hash.match(/k=([A-Za-z0-9_-]+)/) || location.search.match(/[?&]key=([A-Za-z0-9_-]+)/);
 if (hm) { KEY = hm[1]; localStorage.setItem(LS.key, KEY); }
 else KEY = localStorage.getItem(LS.key) || '';
-if (KEY && !hm) history.replaceState(null, '', '/#k=' + KEY); // så att "Lägg till på hemskärmen" får med koden
+if (KEY) history.replaceState(null, '', '/#k=' + KEY); // så att "Lägg till på hemskärmen" får med koden
 
 let me = localStorage.getItem(LS.name) || '';
 let S = null;
@@ -601,7 +601,8 @@ function showKeyScreen(msg) {
   document.querySelector('.dock').style.display = 'none';
   document.querySelector('#kf').onsubmit = (e) => {
     e.preventDefault();
-    const k = document.querySelector('#kIn').value.trim();
+    let k = document.querySelector('#kIn').value.trim();
+    const m = k.match(/(?:k|key)=([A-Za-z0-9_-]+)/); if (m) k = m[1];   // hela länken inklistrad går också bra
     if (k) { location.hash = 'k=' + encodeURIComponent(k); location.reload(); }
   };
 }
