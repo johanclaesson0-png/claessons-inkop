@@ -432,3 +432,13 @@ input, textarea, select { font: inherit; color: inherit; }
 :root[data-style=ren] .recipes { background: var(--bg); min-height: 70vh; padding-top: 14px; border-radius: 22px 22px 0 0; }
 :root[data-style=ren] .rcard { background: var(--bg); }
 :root[data-style=ren] .dock { bottom: auto; padding-bottom: 18px; }
+
+/* butiksval ("Var handlar du?") */
+.shopbtn { display: flex; align-items: center; gap: 8px; width: calc(100% - 28px); margin: 4px 14px 6px; padding: 9px 12px; border-radius: 14px; text-align: left;
+  font-size: .82rem; color: var(--muted); background: color-mix(in srgb, var(--violet) 7%, transparent); border: 1px dashed color-mix(in srgb, var(--violet) 35%, transparent); }
+.shopbtn span { flex: 1; min-width: 0; }
+.shopbtn b { color: var(--text); font-weight: 700; }
+.shopbtn.on { border-style: solid; background: color-mix(in srgb, var(--violet) 12%, transparent); }
+.shopbtn .x { flex: none; color: var(--violet); font-weight: 800; }
+:root:not([data-page=lista]) .shopbtn { display: none; }
+:root[data-style=ren] .shopbtn { width: auto; margin: 0; border-radius: 0; border: 0; padding: 4px 24px 12px; background: var(--bg); }

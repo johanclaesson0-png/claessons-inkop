@@ -2,7 +2,7 @@ import { parseItem, splitItems, normName, stem, categorize, CATEGORIES, matchOff
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const LS = { key: 'ci_key', name: 'ci_name', list: 'ci_list', look: 'ci_look', store: 'ci_store', page: 'ci_page' };
+const LS = { key: 'ci_key', name: 'ci_name', list: 'ci_list', look: 'ci_look', store: 'ci_store', page: 'ci_page', shop: 'ci_shop' };
 const CAT = Object.fromEntries(CATEGORIES.map(c => [c.id, c]));
 const CORD = Object.fromEntries(CATEGORIES.map((c, n) => [c.id, n]));
 
@@ -21,6 +21,9 @@ let offerFilter = 'all';
 let curStore = localStorage.getItem(LS.store) || '';
 let page = localStorage.getItem(LS.page) || 'lista';
 if (!['lista', 'erbj', 'recept'].includes(page)) page = 'lista';
+// butiken man handlar i just nu (per telefon, glöms efter 4 timmar utan avbockning)
+let shop = (() => { try { const v = JSON.parse(localStorage.getItem(LS.shop) || 'null'); return v && Date.now() - v.at < 4 * 3600e3 ? v : null; } catch { return null; } })();
+function setShop(id) { shop = id ? { id, at: Date.now() } : null; shop ? localStorage.setItem(LS.shop, JSON.stringify(shop)) : localStorage.removeItem(LS.shop); render(); }
 let R = null;            // receptsamlingen (hämtas när receptsidan öppnas)
 let recQ = '';           // sökord på receptsidan
 
@@ -146,8 +149,9 @@ function render() {
   let h = '';
   if (!items.length) h = `<div class="empty"><div class="big">🛒</div><h3>Tom lista – dags att fylla på!</h3><p>Skriv nedan, tryck på ett erbjudande eller säg till Siri.</p></div>`;
   let delay = 0;
-  for (const c of CATEGORIES) {
-    const g = open.filter(i => (i.cat || 'ovrigt') === c.id).sort((a, b) => a.name.localeCompare(b.name, 'sv'));
+  const ord = sorter();
+  for (const c of ord.cats) {
+    const g = open.filter(i => (i.cat || 'ovrigt') === c.id).sort(ord.items);
     if (!g.length) continue;
     h += `<section class="cat c-${c.id}" style="animation-delay:${delay}ms"><h2><span class="ico">${c.icon}</span>${esc(c.name)}<span class="n">${g.length}</span></h2>${g.map(i => itemHtml(i, dealMap.get(i.id))).join('')}</section>`;
     delay += 50;
@@ -158,10 +162,59 @@ function render() {
   }
   $('#list').innerHTML = h;
   fresh.clear();
+  renderShop();
 
   renderOffers(L, offers, onNames);
   if (page === 'recept') renderRecipes();
 }
+
+// Ordning för listan: standard = kategoriordningen. Med vald butik vägs familjens inlärda
+// plockordning in (ju fler rundor, desto mer styr den).
+function sorter() {
+  const L = shop && S.sortings && S.sortings[shop.id];
+  const n = CATEGORIES.length - 1;
+  // kategorier som setts i butiken får sin inlärda plats; övriga placeras direkt efter närmaste
+  // inlärda kategori som kommer före dem i standardordningen (eller före den första efter)
+  const CS = {};
+  if (L) {
+    for (const c of CATEGORIES) { const d = L.cat[c.id]; if (d) CS[c.id] = (d[0] * d[1] + (CORD[c.id] / n) * 0.3) / (d[1] + 0.3); }
+    let prev = null, k = 0;
+    for (const c of CATEGORIES) {
+      if (CS[c.id] != null && L.cat[c.id]) { prev = CS[c.id]; k = 0; continue; }
+      k++;
+      if (prev != null) CS[c.id] = prev + k * 0.001;
+      else { const next = CATEGORIES.slice(CORD[c.id]).find(x => L.cat[x.id]); CS[c.id] = (next ? CS[next.id] : 1) - (10 - k) * 0.001; }
+    }
+  }
+  const catS = (c) => L ? (CS[c] ?? 1) : (CORD[c] ?? n) / n;
+  const itemS = (i) => { const cs = catS(i.cat || 'ovrigt'); const d = L && L.item[stem(i.name)]; return d ? (d[0] * d[1] + cs) / (d[1] + 1) : cs; };
+  return {
+    cats: L ? CATEGORIES.slice().sort((a, b) => catS(a.id) - catS(b.id)) : CATEGORIES,
+    items: L ? (a, b) => (itemS(a) - itemS(b)) || a.name.localeCompare(b.name, 'sv') : (a, b) => a.name.localeCompare(b.name, 'sv'),
+  };
+}
+function shopName(id) { const s = (S.stores || []).find(x => x.id === id); return s ? s.name : id; }
+function renderShop() {
+  const b = $('#shopBtn');
+  if (!shop) { b.className = 'shopbtn'; b.innerHTML = `📍 <span>Var handlar du? <b>Välj butik</b> så sorteras listan</span>`; return; }
+  const L = S.sortings && S.sortings[shop.id], t = L ? L.trips : 0;
+  const state = !t ? 'lär sig – bocka av i den ordning du plockar' : t < 3 ? `lär sig (${t} ${t === 1 ? 'runda' : 'rundor'})` : `sorterad efter ${t} rundor`;
+  b.className = 'shopbtn on';
+  b.innerHTML = `📍 <span><b>${esc(shortStore(shopName(shop.id)))}</b> · ${state}</span><span class="x">Byt</span>`;
+}
+$('#shopBtn').onclick = () => {
+  const so = S.sortings || {};
+  const rounds = (id) => so[id] ? ` <span class="n">${so[id].trips} ${so[id].trips === 1 ? 'runda' : 'rundor'}</span>` : '';
+  openSheet(`<h2>📍 Var handlar du?</h2>
+    <p class="hint">Välj butiken du står i. Bocka av varorna i den ordning du plockar dem – då lär sig appen butikens ordning och sorterar listan efter den nästa gång. Valet gäller bara din telefon och släpper efter 4 timmar.</p>
+    ${(S.stores || []).map(st => `<button class="menuitem ${shop && shop.id === st.id ? 'cur' : ''}" data-shop="${esc(st.id)}">${esc(st.name)}${rounds(st.id)}</button>`).join('')}
+    <button class="menuitem" data-shop="">Ingen butik (vanlig ordning)</button>
+    ${shop && so[shop.id] ? `<button class="linkbtn" id="shReset" style="margin-top:14px">Glöm inlärd ordning för ${esc(shopName(shop.id))}</button>` : ''}`, (s) => {
+    s.querySelectorAll('[data-shop]').forEach(x => x.onclick = () => { closeSheet(); setShop(x.dataset.shop); if (x.dataset.shop) toast(`📍 Handlar i ${shortStore(shopName(x.dataset.shop))}`); });
+    const r = s.querySelector('#shReset');
+    if (r) r.onclick = () => { if (!confirm('Glömma den inlärda ordningen för den här butiken?')) return; const id = shop.id; closeSheet(); op({ op: 'resetSorting', storeId: id }, () => { delete S.sortings[id]; }); toast('Ordningen är nollställd'); };
+  });
+};
 
 function itemHtml(i, deals) {
   const meta = i.checked ? `Köpt${i.checked.by ? ' av ' + esc(i.checked.by) : ''} ${fmtDate(i.checked.at)}` : `${esc(i.by)} · ${fmtDate(i.added)}`;
@@ -305,7 +358,8 @@ function toggle(id, el) {
   if (!it || it.pending) return;
   const check = !it.checked;
   if (check && el) { const r = el.getBoundingClientRect(); burst(r.left + r.width / 2, r.top + r.height / 2, 22); buzz(15); }
-  op({ op: check ? 'check' : 'uncheck', id, by: me }, () => { it.checked = check ? { at: Date.now(), by: me } : null; });
+  if (shop) { shop.at = Date.now(); localStorage.setItem(LS.shop, JSON.stringify(shop)); }
+  op({ op: check ? 'check' : 'uncheck', id, by: me, shop: shop && shop.id }, () => { it.checked = check ? { at: Date.now(), by: me } : null; });
   if (check) toast(`✓ ${it.name}`, 'Ångra', () => op({ op: 'uncheck', id }, () => { it.checked = null; }));
 }
 

@@ -11,6 +11,7 @@ const K = {
   catmap: P + 'catmap', // familjens egna kopplingar vara -> kategori (vinner alltid)
   catai: P + 'catai',   // svar från AI-reserven, sparas så att samma vara inte frågas igen
   recipes: P + 'recipes', // receptsamlingen: id -> recept (JSON)
+  trips: P + 'trips',     // butikssortering: butik-id -> senaste handlingsrundorna (ordningen varor bockades av)
 };
 
 // --- topplista: räknar per person och vecka/månad/totalt ---
@@ -64,11 +65,11 @@ export async function getVer() {
 }
 
 export async function getState({ prune = true } = {}) {
-  const [ver, lists, items, freq, offers, prefs, people, stores, catmap, catai] = await pipe([
+  const [ver, lists, items, freq, offers, prefs, people, stores, catmap, catai, trips] = await pipe([
     ['GET', K.ver], ['HGETALL', K.lists], ['HGETALL', K.items],
     ['ZREVRANGE', K.freq, 0, 29, 'WITHSCORES'], ['HGETALL', K.offers],
     ['GET', K.prefs], ['HGETALL', K.people], ['GET', K.stores],
-    ['HGETALL', K.catmap], ['HGETALL', K.catai],
+    ['HGETALL', K.catmap], ['HGETALL', K.catai], ['HGETALL', K.trips],
   ]);
   let L = Object.values(hashToObj(lists)).map(parse).filter(Boolean);
   if (!L.length) {
@@ -96,6 +97,7 @@ export async function getState({ prune = true } = {}) {
     stores: parse(stores) || DEFAULT_STORES, categories: CATEGORIES,
     // AI-svar först, familjens egna kopplingar skriver över
     catmap: { ...hashToObj(catai), ...hashToObj(catmap) },
+    sortings: learnSortings(hashToObj(trips)),
   };
 }
 
@@ -160,7 +162,51 @@ async function getItem(itemId) {
 }
 async function putItem(it) { await pipe([['HSET', K.items, it.id, JSON.stringify(it)], bump()]); }
 
-export async function setChecked(itemId, checked, by) {
+// --- butikssortering som lär sig ---
+// Varje gång någon bockar av en vara "i butik X" sparas ordningen. En ny runda börjar när det
+// gått mer än 90 minuter sedan förra avbockningen. Av de senaste rundorna räknas en genomsnittlig
+// plats (0 = först, 1 = sist) ut per kategori och per vara.
+const TRIP_GAP = 90 * 60 * 1000, MAX_TRIPS = 12, MAX_STEPS = 150;
+function learnSortings(raw) {
+  const out = {};
+  for (const [storeId, v] of Object.entries(raw || {})) {
+    const trips = (parse(v) || []).filter(t => t.s && t.s.length >= 2);
+    if (!trips.length) continue;
+    const cat = {}, item = {};
+    for (const t of trips) {
+      const n = t.s.length - 1;
+      t.s.forEach((x, i) => {
+        const r = i / n;
+        (cat[x.c] = cat[x.c] || []).push(r);
+        (item[x.k] = item[x.k] || []).push(r);
+      });
+    }
+    const avg = (o) => Object.fromEntries(Object.entries(o).map(([k, a]) => [k, [Math.round(a.reduce((x, y) => x + y, 0) / a.length * 1000) / 1000, a.length]]));
+    out[storeId] = { trips: trips.length, cat: avg(cat), item: avg(item) };
+  }
+  return out;
+}
+async function recordStep(storeId, it, add) {
+  storeId = String(storeId || '').slice(0, 60);
+  if (!storeId) return [];
+  const [v] = await pipe([['HGET', K.trips, storeId]]);
+  const trips = parse(v) || [];
+  const now = Date.now();
+  let t = trips[trips.length - 1];
+  const k = stem(it.name);
+  if (add) {
+    if (!t || now - t.last > TRIP_GAP) { t = { start: now, last: now, s: [] }; trips.push(t); }
+    if (!t.s.some(x => x.k === k) && t.s.length < MAX_STEPS) t.s.push({ k, c: it.cat || 'ovrigt' });
+    t.last = now;
+  } else if (t && now - t.last < TRIP_GAP) {
+    t.s = t.s.filter(x => x.k !== k); // ångrad avbockning räknas inte
+  } else return [];
+  while (trips.length > MAX_TRIPS) trips.shift();
+  return [['HSET', K.trips, storeId, JSON.stringify(trips)]];
+}
+export async function resetSorting(storeId) { await pipe([['HDEL', K.trips, storeId], bump()]); }
+
+export async function setChecked(itemId, checked, by, shop) {
   const it = await getItem(itemId);
   if (!it) return null;
   const wasBy = it.checked && it.checked.by;
@@ -168,7 +214,8 @@ export async function setChecked(itemId, checked, by) {
   if (checked && it.checked) return it;
   it.checked = checked ? { at: Date.now(), by: by || '' } : null;
   const who = capitalize(String(checked ? by || '' : wasBy || '').trim()).slice(0, 30);
-  await pipe([['HSET', K.items, it.id, JSON.stringify(it)], bump(), ...statCmds('chk', who, checked ? 1 : -1)]);
+  const learn = shop ? await recordStep(shop, it, checked) : [];
+  await pipe([['HSET', K.items, it.id, JSON.stringify(it)], bump(), ...statCmds('chk', who, checked ? 1 : -1), ...learn]);
   return it;
 }
 
