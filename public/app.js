@@ -1,4 +1,4 @@
-import { parseItem, splitItems, normName, stem, CATEGORIES, matchOffer } from '/parse.js';
+import { parseItem, splitItems, normName, stem, categorize, CATEGORIES, matchOffer } from '/parse.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -267,7 +267,7 @@ function celebrate(big) {
 // --- åtgärder ---
 function addText(text, quiet) {
   const L = list();
-  const parsed = splitItems(text).map(parseItem).filter(Boolean);
+  const parsed = splitItems(text).map(parseItem).filter(Boolean).map(p => ({ ...p, cat: categorize(p.name, S.catmap) }));
   if (!parsed.length) return;
   parsed.forEach(p => fresh.add(normName(p.name)));
   buzz();
@@ -414,11 +414,11 @@ function editSheet(id) {
     <label>Namn</label><input type="text" id="eName" value="${esc(it.name)}">
     <label>Antal / mängd</label><input type="text" id="eQty" value="${esc(it.qty)}" placeholder="t.ex. 2 eller 1 kg">
     <label>Kategori</label><select id="eCat">${CATEGORIES.map(c => `<option value="${c.id}" ${c.id === it.cat ? 'selected' : ''}>${c.icon} ${esc(c.name)}</option>`).join('')}</select>
-    <p class="hint">Lagd av ${esc(it.by)} ${fmtDate(it.added)}</p>
+    <p class="hint">Lagd av ${esc(it.by)} ${fmtDate(it.added)}. Byter du kategori kommer appen ihåg det till nästa gång.</p>
     <div class="row"><button class="btn danger" id="eDel">Ta bort</button><button class="btn primary" id="eSave">Spara</button></div>`, (s) => {
     s.querySelector('#eSave').onclick = () => {
       const name = s.querySelector('#eName').value.trim(), qty = s.querySelector('#eQty').value.trim(), cat = s.querySelector('#eCat').value;
-      op({ op: 'update', id, name, qty, cat }, () => { Object.assign(it, { name: name || it.name, qty, cat }); });
+      op({ op: 'update', id, name, qty, cat }, () => { if (cat !== it.cat) (S.catmap = S.catmap || {})[stem(it.name)] = cat; Object.assign(it, { name: name || it.name, qty, cat }); });
       closeSheet();
     };
     s.querySelector('#eDel').onclick = () => {

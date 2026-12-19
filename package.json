@@ -2,5 +2,10 @@
   "name": "claessons-inkop",
   "private": true,
   "type": "module",
-  "engines": { "node": "22.x" }
+  "engines": {
+    "node": "22.x"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.23.0"
+  }
 }

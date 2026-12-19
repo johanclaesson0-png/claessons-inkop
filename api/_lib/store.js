@@ -1,12 +1,15 @@
 // Affärslogik: listor, varor, erbjudanden, preferenser.
 import crypto from 'node:crypto';
 import { pipe, hashToObj } from './db.js';
-import { parseItem, splitItems, normName, CATEGORIES, capitalize, categorize } from '../../shared/parse.js';
+import { parseItem, splitItems, normName, stem, CATEGORIES, capitalize, categorize } from '../../shared/parse.js';
+import { classifyWithLLM } from './classify.js';
 
 const P = 'ci:';
 const K = {
   ver: P + 'ver', lists: P + 'lists', items: P + 'items', freq: P + 'freq',
   offers: P + 'offers', prefs: P + 'prefs', people: P + 'people', stores: P + 'stores', stats: P + 'stats',
+  catmap: P + 'catmap', // familjens egna kopplingar vara -> kategori (vinner alltid)
+  catai: P + 'catai',   // svar från AI-reserven, sparas så att samma vara inte frågas igen
 };
 
 // --- topplista: räknar per person och vecka/månad/totalt ---
@@ -60,10 +63,11 @@ export async function getVer() {
 }
 
 export async function getState({ prune = true } = {}) {
-  const [ver, lists, items, freq, offers, prefs, people, stores] = await pipe([
+  const [ver, lists, items, freq, offers, prefs, people, stores, catmap, catai] = await pipe([
     ['GET', K.ver], ['HGETALL', K.lists], ['HGETALL', K.items],
     ['ZREVRANGE', K.freq, 0, 29, 'WITHSCORES'], ['HGETALL', K.offers],
     ['GET', K.prefs], ['HGETALL', K.people], ['GET', K.stores],
+    ['HGETALL', K.catmap], ['HGETALL', K.catai],
   ]);
   let L = Object.values(hashToObj(lists)).map(parse).filter(Boolean);
   if (!L.length) {
@@ -89,6 +93,8 @@ export async function getState({ prune = true } = {}) {
     ver: Number(ver || 0), lists: L, items: I, frequent: F, offers: O,
     prefs: prefs || '', people: Object.keys(hashToObj(people)),
     stores: parse(stores) || DEFAULT_STORES, categories: CATEGORIES,
+    // AI-svar först, familjens egna kopplingar skriver över
+    catmap: { ...hashToObj(catai), ...hashToObj(catmap) },
   };
 }
 
@@ -114,6 +120,7 @@ export async function addText({ text, items: arr, listId, list, by, cat }) {
     const p = parseItem(raw);
     if (!p) continue;
     if (cat && CATEGORIES.some(c => c.id === cat)) p.cat = cat;
+    else p.cat = categorize(p.name, state.catmap);
     const ex = state.items.find(i => i.listId === L.id && normName(i.name) === normName(p.name));
     if (ex && !ex.checked) {
       if (p.qty && p.qty !== ex.qty) { ex.qty = p.qty; cmds.push(['HSET', K.items, ex.id, JSON.stringify(ex)]); }
@@ -127,6 +134,17 @@ export async function addText({ text, items: arr, listId, list, by, cat }) {
     cmds.push(['HSET', K.items, it.id, JSON.stringify(it)]);
     cmds.push(['ZINCRBY', K.freq, 1, it.name]);
     added.push(it);
+  }
+  // Reserv: varor som ordlistan inte kände igen frågas till AI (om nyckel finns)
+  const unknown = added.filter(it => it.cat === 'ovrigt' && !(cat && cat === 'ovrigt') && !state.catmap[stem(it.name)]);
+  if (unknown.length) {
+    const ai = await classifyWithLLM([...new Set(unknown.map(it => it.name))]);
+    for (const it of unknown) {
+      const c = ai[it.name];
+      if (!c) continue;
+      it.cat = c;
+      cmds.push(['HSET', K.items, it.id, JSON.stringify(it)], ['HSET', K.catai, stem(it.name), c]);
+    }
   }
   if (who !== 'Någon' && !/^(claude|chatgpt|siri|ai)$/i.test(who)) cmds.push(['HSET', K.people, who, now]);
   if (added.length) cmds.push(...statCmds('add', who, added.length));
@@ -160,8 +178,16 @@ export async function updateItem(itemId, patch) {
     if (p) { it.name = p.name; if (!patch.cat) it.cat = p.cat; if (p.qty && patch.qty == null) it.qty = p.qty; }
   }
   if (patch.qty != null) it.qty = String(patch.qty).trim().slice(0, 20);
-  if (patch.cat && CATEGORIES.some(c => c.id === patch.cat)) it.cat = patch.cat;
-  await putItem(it);
+  const extra = [];
+  if (patch.cat && CATEGORIES.some(c => c.id === patch.cat)) {
+    // Kom ihåg familjens val: nästa gång hamnar samma vara här direkt
+    if (patch.cat !== it.cat) extra.push(['HSET', K.catmap, stem(it.name), patch.cat]);
+    it.cat = patch.cat;
+  } else if (patch.name != null) {
+    const [m] = await pipe([['HGET', K.catmap, stem(it.name)]]);
+    if (m) it.cat = m;
+  }
+  await pipe([['HSET', K.items, it.id, JSON.stringify(it)], ...extra, bump()]);
   return it;
 }
 
@@ -248,7 +274,7 @@ export async function saveOffers(storeName, offers) {
       name: capitalize(String(o.namn || o.name || '').replace(/^⭐\s*/, '').slice(0, 90)),
       star: Boolean(o.stjarna || o.star || /^⭐/.test(String(o.namn || o.name || ''))),
       validFrom: String(o.giltig_fran || o.validFrom || '').slice(0, 20),
-      cat: categorize(String(o.vara || o.item || o.namn || o.name || '')),
+      cat: categorize(String(o.vara || o.item || o.namn || o.name || ''), s.catmap),
       price: String(o.pris || o.price || '').slice(0, 40),
       info: String(o.info || o.beskrivning || '').slice(0, 160),
       validTo: String(o.giltig_till || o.validTo || '').slice(0, 20),

@@ -29,6 +29,31 @@ const KEYWORDS = {
   hygien: `tandkräm tandborste schampo balsam tvål handtvål duschtvål duschkräm deo deodorant rakhyvel rakblad bindor tamponger blöjor våtservetter bomull tops plåster alvedon ipren panodil värktablett solkräm hudkräm läppbalsam nässpray vitaminer hårspray`,
 };
 
+// Hela namn som alltid ska hamna i en viss kategori (vinner över ordlistan).
+const EXACT = {
+  skafferi: 'matlagningsvin ströbröd panko lingonsylt jordgubbssylt hallonsylt sylt oxfond kalvfond hönsfond fiskfond grönsaksfond viltfond tomatpuré maizena majsstärkelse chilisås sweet chilisås sriracha malen koriander malen spiskummin kokosmjölk tonfisk krossade tomater',
+  mejeri: 'risgröt gräddspray vispgrädde fil filmjölk brie lagrad ost havremjölk',
+  kott: 'senapssill matjessill inlagd sill löksill pulled pork',
+  chark: 'leverpastej köttbullar kycklingköttbullar rödbetssallad potatissallad sillsallad skagenröra',
+  dryck: 'apelsinjuice äppeljuice julmust påskmust must',
+  frys: 'fryst spenat frysta ärtor frysta bär',
+};
+const EXACT_MAP = new Map();
+for (const [cat, words] of Object.entries(EXACT)) {
+  // fraser skiljs inte med mellanslag här, så vi listar dem en och en
+  const list = words.match(/(sweet chilisås|malen koriander|malen spiskummin|krossade tomater|lagrad ost|inlagd sill|fryst spenat|frysta ärtor|frysta bär|\S+)/g);
+  for (const w of list) EXACT_MAP.set(w, cat);
+}
+
+// Extra ord utöver KEYWORDS
+const EXTRA = {
+  skafferi: 'maizena majsstärkelse chilisås sriracha puré fond kalvfond oxfond hönsfond spiskummin kardemumma muskot nejlika lagerblad kryddpeppar',
+  mejeri: 'gräddspray',
+  kott: 'matjessill kebab kebabkött gyros',
+  dryck: 'must julmust kaffedryck iskaffe',
+};
+for (const [cat, words] of Object.entries(EXTRA)) KEYWORDS[cat] += ' ' + words;
+
 // Bygg uppslagslista: [keyword, catId]
 const KW = [];
 for (const [cat, words] of Object.entries(KEYWORDS)) {
@@ -37,31 +62,52 @@ for (const [cat, words] of Object.entries(KEYWORDS)) {
     if (k) KW.push([k, cat]);
   }
 }
+const MULTI = KW.filter(([k]) => k.includes(' '));
+const SINGLE = KW.filter(([k]) => !k.includes(' '));
 
-export function categorize(name) {
-  const text = String(name || '').toLowerCase().trim();
+// ord som betyder "torkad krydda" – flyttar örter till skafferiet
+const DRIED = /^(malen|mald|malda|torkad|torkade|hel|hela)$/;
+const PLURAL = ['', 'r', 'n', 'ar', 'er', 'or', 'na', 'en', 'arna', 'erna', 'orna', 's'];
+
+// Svenska sammansättningar: sista ledet (huvudordet) bestämmer.
+// "lingonsylt" -> "sylt" (skafferi) väger tyngre än "lingon" (frukt).
+function tokenScore(t, k) {
+  if (t === k) return 100 + k.length;
+  for (const p of PLURAL) {
+    const kk = k + p;
+    if (t === kk) return 95 + k.length;
+    if (t.length > kk.length && t.endsWith(kk) && (k.length >= 4 || t.length - kk.length >= 3)) return 50 + k.length; // huvudled
+  }
+  if (k.length >= 4 && t.startsWith(k) && t.length - k.length >= 3) return 10 + k.length; // förled
+  if (k.length >= 5 && t.includes(k)) return 5 + k.length;
+  return 0;
+}
+
+export function categorize(name, learned) {
+  const text = String(name || '').toLowerCase().replace(/\s+/g, ' ').trim();
   if (!text) return 'ovrigt';
+  // 1) Familjens egna kopplingar (när någon har flyttat en vara) går alltid först
+  if (learned) {
+    const hit = learned[stem(text)] || learned[text];
+    if (hit && CATEGORIES.some(c => c.id === hit)) return hit;
+  }
+  // 2) Hela namnet i listan över fasta namn
+  if (EXACT_MAP.has(text)) return EXACT_MAP.get(text);
   const base = text.split(/[\s\-\/,?!.]+/).filter(Boolean);
-  // enkel pluralhantering: gurkor -> gurka, morötter -> morot
+  if (base.some(t => DRIED.test(t))) return 'skafferi';
   const tokens = [...base, ...base.filter(t => /or$/.test(t)).map(t => t.replace(/or$/, 'a'))];
+  const last = base[base.length - 1];
+  for (const t of [last, ...tokens]) if (EXACT_MAP.has(t)) return EXACT_MAP.get(t);
+  // 3) Ordlista med huvudled/förled
   let best = null, bestScore = 0;
-  for (const [k, cat] of KW) {
-    let score = 0;
-    if (k.includes(' ')) {
-      if (text.includes(k)) score = k.length + 2;
-    } else {
-      for (const t of tokens) {
-        let s = 0;
-        if (t === k) s = k.length + 3;
-        else if (k.length <= 3) {
-          if (t.endsWith(k) || t.startsWith(k)) s = k.length;
-        } else if (t.includes(k)) {
-          s = k.length + (t.endsWith(k) || t.endsWith(k + 'r') || t.endsWith(k + 'n') || t.endsWith(k + 'ar') || t.endsWith(k + 'er') ? 1 : 0);
-        }
-        if (s > score) score = s;
-      }
+  for (const [k, cat] of MULTI) if (text.includes(k) && 120 + k.length > bestScore) { bestScore = 120 + k.length; best = cat; }
+  for (const [k, cat] of SINGLE) {
+    for (let i = 0; i < tokens.length; i++) {
+      let sc = tokenScore(tokens[i], k);
+      if (!sc) continue;
+      if (tokens[i] === last) sc += 3; // sista ordet i flerordsnamn är oftast huvudordet
+      if (sc > bestScore) { bestScore = sc; best = cat; }
     }
-    if (score > bestScore) { bestScore = score; best = cat; }
   }
   return best || 'ovrigt';
 }
