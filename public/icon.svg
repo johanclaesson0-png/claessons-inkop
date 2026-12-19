@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5fd9a8"/><stop offset="1" stop-color="#2a9d78"/></linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <circle cx="400" cy="110" r="70" fill="#fff" opacity=".12"/>
+  <circle cx="90" cy="430" r="90" fill="#fff" opacity=".08"/>
+  <!-- grejer som sticker upp -->
+  <g transform="rotate(-14 190 190)"><rect x="160" y="95" width="62" height="110" rx="14" fill="#fff"/><rect x="160" y="95" width="62" height="34" rx="14" fill="#5b8def"/><rect x="160" y="118" width="62" height="11" fill="#5b8def"/></g>
+  <ellipse cx="300" cy="170" rx="42" ry="44" fill="#ff6b4a"/><path d="M300 128c-2-18 8-28 24-30-2 16-10 26-24 30z" fill="#2f7d32"/>
+  <g transform="rotate(16 356 190)"><path d="M340 120q22-34 44 0l8 90h-60z" fill="#ffd23f"/></g>
+  <!-- vagnen -->
+  <path d="M78 190h40l22 20h300l-34 130c-3 12-13 20-25 20H190c-12 0-22-8-25-20z" fill="#fff"/>
+  <path d="M78 190h40l22 20" fill="none" stroke="#fff" stroke-width="0"/>
+  <path d="M62 168h62l24 40" fill="none" stroke="#fff" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- ansikte -->
+  <circle cx="232" cy="268" r="17" fill="#1d2b2a"/><circle cx="238" cy="262" r="6" fill="#fff"/>
+  <circle cx="338" cy="268" r="17" fill="#1d2b2a"/><circle cx="344" cy="262" r="6" fill="#fff"/>
+  <path d="M236 306q50 44 100 0" fill="none" stroke="#1d2b2a" stroke-width="13" stroke-linecap="round"/>
+  <circle cx="204" cy="300" r="14" fill="#ff9aa8" opacity=".8"/><circle cx="366" cy="300" r="14" fill="#ff9aa8" opacity=".8"/>
+  <!-- hjul -->
+  <circle cx="210" cy="400" r="26" fill="#1d2b2a"/><circle cx="210" cy="400" r="10" fill="#9fb3ad"/>
+  <circle cx="370" cy="400" r="26" fill="#1d2b2a"/><circle cx="370" cy="400" r="10" fill="#9fb3ad"/>
+</svg>
