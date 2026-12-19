@@ -1,7 +1,7 @@
 // Affärslogik: listor, varor, erbjudanden, preferenser.
 import crypto from 'node:crypto';
 import { pipe, hashToObj } from './db.js';
-import { parseItem, splitItems, normName, CATEGORIES, capitalize } from '../../shared/parse.js';
+import { parseItem, splitItems, normName, CATEGORIES, capitalize, categorize } from '../../shared/parse.js';
 
 const P = 'ci:';
 const K = {
@@ -10,11 +10,18 @@ const K = {
 };
 const CHECKED_TTL = 36 * 3600 * 1000; // avbockade varor syns i 36 timmar
 
+// Butiker nära Sankt Johannesgatan 6, Malmö (ordning = visningsordning)
 export const DEFAULT_STORES = [
-  { id: 'willys-lugnet', name: 'Willys Lugnet', chain: 'willys' },
-  { id: 'hemkop-triangeln', name: 'Hemköp Triangeln', chain: 'hemkop' },
+  { id: 'hemkop-triangeln', name: 'Hemköp Triangeln', chain: 'hemkop', storeId: '4247' },
+  { id: 'willys-lugnet', name: 'Willys Lugnet', chain: 'willys', storeId: '2851' },
+  { id: 'willys-mollevangen', name: 'Willys Möllevången', chain: 'willys', storeId: '2870' },
   { id: 'lidl-spangatan', name: 'Lidl Spångatan', chain: 'lidl' },
-  { id: 'ica-soder', name: 'ICA Supermarket Söder', chain: 'ica' },
+  { id: 'coop-stadion', name: 'Stora Coop Stadion', chain: 'coop' },
+  { id: 'ica-varnhem', name: 'ICA Supermarket Värnhem', chain: 'ica' },
+  { id: 'ica-hansa', name: 'ICA Supermarket Hansa', chain: 'ica' },
+  { id: 'willys-mobilia', name: 'Willys Mobilia', chain: 'willys', storeId: '2253' },
+  { id: 'citygross-hyllie', name: 'City Gross Hyllie', chain: 'citygross' },
+  { id: 'eko-malmo', name: 'EKO Malmö', chain: 'eko' },
 ];
 
 const id = () => crypto.randomBytes(6).toString('base64url');
@@ -185,10 +192,16 @@ export async function setPrefs(text) {
 }
 export async function setStores(stores) {
   const clean = (stores || []).filter(s => s && s.name).map(s => ({
-    id: s.id || normName(s.name).replace(/[^a-z0-9åäö]+/g, '-'), name: String(s.name).slice(0, 60), chain: s.chain || '', storeId: s.storeId || '',
+    id: s.id || normName(s.name).replace(/[^a-z0-9åäö]+/g, '-'), name: String(s.name).slice(0, 60), chain: s.chain || guessChain(s.name), storeId: s.storeId || '',
   }));
   await pipe([['SET', K.stores, JSON.stringify(clean)], bump()]);
   return clean;
+}
+
+function guessChain(n) {
+  n = String(n).toLowerCase();
+  for (const c of ['willys', 'hemköp', 'lidl', 'coop', 'ica', 'city gross', 'eko']) if (n.includes(c)) return c.replace('ö', 'o').replace(' ', '');
+  return '';
 }
 
 export async function saveOffers(storeName, offers) {
@@ -198,9 +211,12 @@ export async function saveOffers(storeName, offers) {
   const storeId = st ? st.id : n.replace(/[^a-z0-9åäö]+/g, '-');
   const rec = {
     storeId, store: st ? st.name : capitalize(storeName), updated: Date.now(),
-    items: (offers || []).slice(0, 40).map(o => ({
+    items: (offers || []).slice(0, 80).map(o => ({
       id: id(),
-      name: capitalize(String(o.namn || o.name || '').slice(0, 80)),
+      name: capitalize(String(o.namn || o.name || '').replace(/^⭐\s*/, '').slice(0, 90)),
+      star: Boolean(o.stjarna || o.star || /^⭐/.test(String(o.namn || o.name || ''))),
+      validFrom: String(o.giltig_fran || o.validFrom || '').slice(0, 20),
+      cat: categorize(String(o.vara || o.item || o.namn || o.name || '')),
       price: String(o.pris || o.price || '').slice(0, 40),
       info: String(o.info || o.beskrivning || '').slice(0, 160),
       validTo: String(o.giltig_till || o.validTo || '').slice(0, 20),

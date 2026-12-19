@@ -125,3 +125,21 @@ export function splitItems(text) {
 export function normName(s) {
   return String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
 }
+
+// --- koppling vara <-> erbjudande ---
+export function stem(s) {
+  return normName(s).replace(/[^a-zåäöéü0-9 ]/g, ' ').trim().replace(/(arna|erna|orna|ar|er|or|na|en)$/, '');
+}
+
+// Matchar en vara (t.ex. "Kycklingfilé" eller "2 äpplen") mot ett erbjudande.
+export function matchOffer(itemName, offer) {
+  const k = stem(itemName);
+  if (!k || k.length < 3) return false;
+  if (offer.item && stem(offer.item) === k) return true;
+  const words = normName(`${offer.item || ''} ${offer.name || ''}`).split(/[^a-zåäöéü]+/).filter(Boolean);
+  const kw = k.split(' ');
+  if (kw.length > 1) return normName(`${offer.item || ''} ${offer.name || ''}`).includes(normName(itemName));
+  const badPrefix = /^(kokos|havre|soja|mandel|choklad|ris|kärn|fil|lätt|mellan)$/;
+  return words.some(w => w === k || (w.startsWith(k) && w.length - k.length <= 3) ||
+    (k.length >= 4 && w.endsWith(k) && w.length - k.length >= 4 && !badPrefix.test(w.slice(0, w.length - k.length))));
+}

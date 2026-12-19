@@ -1,8 +1,9 @@
-import { parseItem, splitItems, normName, CATEGORIES } from '/parse.js';
+import { parseItem, splitItems, normName, CATEGORIES, matchOffer } from '/parse.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const LS = { key: 'ci_key', name: 'ci_name', list: 'ci_list' };
+const CAT = Object.fromEntries(CATEGORIES.map(c => [c.id, c]));
 
 // --- familjekod: från #k=... eller sparad ---
 let KEY = '';
@@ -12,10 +13,13 @@ else KEY = localStorage.getItem(LS.key) || '';
 if (KEY && !hm) history.replaceState(null, '', '/#k=' + KEY); // så att "Lägg till på hemskärmen" får med koden
 
 let me = localStorage.getItem(LS.name) || '';
-let S = null;           // serverns läge
+let S = null;
 let curList = localStorage.getItem(LS.list) || '';
-let pending = 0;        // pågående ändringar (pausar polling)
-const addedOffers = new Set();
+let pending = 0;
+let offerFilter = 'all';
+const openStores = new Set();
+const fresh = new Set();
+let lastOpen = -1;
 
 async function api(path, body) {
   const r = await fetch(path, {
@@ -34,8 +38,7 @@ async function load(force) {
   if (pending && !force) return;
   try {
     const j = await api('/api/state' + (S && !force ? '?since=' + S.ver : ''));
-    if (j.same) return;
-    if (pending && !force) return;
+    if (j.same || (pending && !force)) return;
     S = j; render();
   } catch (e) { if (e.message !== '401') console.warn(e); }
 }
@@ -55,10 +58,38 @@ async function op(body, optimistic) {
   }
 }
 
+// --- erbjudanden ---
+const today = () => new Date().toISOString().slice(0, 10);
+function chainOf(name) {
+  const n = String(name).toLowerCase();
+  return n.includes('hemk') ? 'hemkop' : n.includes('willys') ? 'willys' : n.includes('lidl') ? 'lidl' : n.includes('coop') ? 'coop'
+    : n.includes('ica') ? 'ica' : n.includes('city') ? 'citygross' : n.includes('eko') ? 'eko' : 'other';
+}
+function logoText(name) {
+  const c = chainOf(name);
+  return { hemkop: 'H', willys: 'W', lidl: 'L', coop: 'C', ica: 'ICA', citygross: 'CG', eko: 'E' }[c] || String(name).trim()[0] || '?';
+}
+function allOffers() {
+  const t = today();
+  const out = [];
+  for (const s of S.offers || []) for (const o of s.items || []) {
+    if (o.validTo && o.validTo < t) continue;
+    out.push({ ...o, store: s.store, storeId: s.storeId, upcoming: Boolean(o.validFrom && o.validFrom > t) });
+  }
+  return out;
+}
+function dealsFor(name, offers) {
+  return offers.filter(o => matchOffer(name, o)).sort((a, b) => (b.star - a.star) || (a.upcoming - b.upcoming));
+}
+const shortStore = (s) => String(s).replace(/^ICA Supermarket /, 'ICA ').replace(/^Stora /, '');
+
 // --- rendering ---
-function list() {
-  if (!S) return null;
-  return S.lists.find(l => l.id === curList) || S.lists[0];
+function list() { return S ? (S.lists.find(l => l.id === curList) || S.lists[0]) : null; }
+
+function greet() {
+  const h = new Date().getHours();
+  const g = h < 5 ? 'God natt' : h < 10 ? 'God morgon' : h < 14 ? 'Hej' : h < 18 ? 'God eftermiddag' : 'God kväll';
+  return `${g}${me ? ', ' + me : ''} 👋`;
 }
 
 function render() {
@@ -67,56 +98,116 @@ function render() {
   curList = L.id;
   localStorage.setItem(LS.list, curList);
   $('#listName').textContent = L.name;
+  $('#hello').textContent = greet();
   document.title = L.name + ' – Claessons inköp';
   const items = S.items.filter(i => i.listId === L.id);
   const open = items.filter(i => !i.checked);
   const done = items.filter(i => i.checked).sort((a, b) => b.checked.at - a.checked.at);
+  const offers = allOffers();
+  const dealMap = new Map(open.map(i => [i.id, dealsFor(i.name, offers)]));
+  const onDeal = [...dealMap.values()].filter(d => d.length).length;
 
-  // chips
+  // statistik
+  const pct = items.length ? Math.round(done.length / items.length * 100) : 0;
+  $('#ringBar').style.strokeDashoffset = String(113.1 * (1 - pct / 100));
+  $('#ringPct').textContent = pct + '%';
+  $('#statMain').textContent = !items.length ? 'Listan är tom' : open.length ? `${open.length} kvar att handla` : 'Allt handlat!';
+  $('#statSub').innerHTML = [done.length ? `${done.length} klara` : '', onDeal ? `<span class="hot">🔥 ${onDeal} på erbjudande</span>` : '',
+    !items.length && offers.length ? `${offers.length} erbjudanden denna vecka` : ''].filter(Boolean).join(' · ') || 'Lägg till något nedan ✨';
+  if (lastOpen > 0 && open.length === 0 && items.length) celebrate(true);
+  lastOpen = open.length;
+
+  // snabbval
   const onNames = new Set(open.map(i => normName(i.name)));
   const freq = S.frequent.slice(0, 18);
-  $('#chips').innerHTML = freq.map(f => `<button class="chip ${onNames.has(normName(f.name)) ? 'on' : ''}" data-chip="${esc(f.name)}">${esc(f.name)}</button>`).join('');
+  $('#chips').innerHTML = freq.map(f => {
+    const deal = !onNames.has(normName(f.name)) && dealsFor(f.name, offers).length;
+    return `<button class="chip ${onNames.has(normName(f.name)) ? 'on' : ''}" data-chip="${esc(f.name)}">${esc(f.name)}${deal ? '<span class="tag">🔥</span>' : ''}</button>`;
+  }).join('');
   $('#chips').style.display = freq.length ? '' : 'none';
 
   // lista
   let h = '';
-  if (!items.length) h = `<div class="empty">Listan är tom 🎉<br><small>Skriv en vara ovan, eller säg till Siri.</small></div>`;
+  if (!items.length) h = `<div class="empty"><div class="big">🛒</div><h3>Tom lista – dags att fylla på!</h3><p>Skriv nedan, tryck på ett erbjudande eller säg till Siri.</p></div>`;
+  let delay = 0;
   for (const c of CATEGORIES) {
     const g = open.filter(i => (i.cat || 'ovrigt') === c.id).sort((a, b) => a.name.localeCompare(b.name, 'sv'));
     if (!g.length) continue;
-    h += `<section class="cat"><h2>${c.icon} ${esc(c.name)} <span class="n">${g.length}</span></h2>${g.map(itemHtml).join('')}</section>`;
+    h += `<section class="cat c-${c.id}" style="animation-delay:${delay}ms"><h2><span class="ico">${c.icon}</span>${esc(c.name)}<span class="n">${g.length}</span></h2>${g.map(i => itemHtml(i, dealMap.get(i.id))).join('')}</section>`;
+    delay += 50;
   }
+  if (!open.length && done.length) h += `<div class="party"><div class="big">🎉</div><h3>Allt handlat!</h3></div>`;
   if (done.length) {
-    h += `<section class="cat"><div class="donehead"><h2>✓ Köpt <span class="n">${done.length}</span></h2><button class="linkbtn" data-act="clear">Rensa</button></div>${done.map(itemHtml).join('')}</section>`;
+    h += `<section class="cat donecard" style="animation-delay:${delay}ms"><h2 class="donehead"><span class="ico">✅</span>Köpt<span class="n">${done.length}</span><button class="linkbtn" data-act="clear">Rensa</button></h2>${done.map(i => itemHtml(i, [])).join('')}</section>`;
   }
   $('#list').innerHTML = h;
+  fresh.clear();
 
-  // erbjudanden
-  const offers = L.offers ? (S.offers || []).filter(o => o.items && o.items.length) : [];
-  const order = (S.stores || []).map(s => s.id);
-  offers.sort((a, b) => order.indexOf(a.storeId) - order.indexOf(b.storeId));
-  $('#offers').innerHTML = offers.length ? `<h3>🏷️ Veckans erbjudanden</h3>` + offers.map(o => `
-    <details class="store" data-store="${esc(o.storeId)}" ${openStores.has(o.storeId) ? 'open' : ''}>
-      <summary><span>${esc(o.store)} <span class="n">${o.items.length}</span><span class="sub">Uppdaterad ${fmtDate(o.updated)}</span></span><svg class="chev" width="18" height="18" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></summary>
-      ${o.items.map(x => {
-        const added = addedOffers.has(x.id) || onNames.has(normName(x.item || x.name));
-        return `<div class="offer ${added ? 'added' : ''}">
-          <div class="body"><div class="t">${esc(x.name)}</div><div class="p">${esc(x.price)}</div>${x.info || x.why || x.validTo ? `<div class="i">${esc([x.info, x.why, x.validTo ? 't.o.m. ' + x.validTo : ''].filter(Boolean).join(' · '))}</div>` : ''}</div>
-          <button class="plus" data-offer="${esc(x.id)}" data-item="${esc(x.item || x.name)}" aria-label="Lägg på listan">${added ? '✓' : '+'}</button>
-        </div>`;
-      }).join('')}
-    </details>`).join('') : '';
+  renderOffers(L, offers, onNames);
 }
-const openStores = new Set();
 
-function itemHtml(i) {
+function itemHtml(i, deals) {
   const meta = i.checked ? `Köpt${i.checked.by ? ' av ' + esc(i.checked.by) : ''} ${fmtDate(i.checked.at)}` : `${esc(i.by)} · ${fmtDate(i.added)}`;
-  return `<div class="item ${i.checked ? 'done' : ''} ${i.pending ? 'pending' : ''}" data-id="${esc(i.id)}">
+  let deal = '';
+  if (deals && deals.length) {
+    const d = deals[0], stores = new Set(deals.map(x => x.storeId)).size;
+    deal = `<button class="deal" data-deal="${esc(i.id)}"><span class="fire">🔥</span>${esc(d.price)} · ${esc(shortStore(d.store))}${stores > 1 ? `<span class="more">+${stores - 1}</span>` : ''}</button>`;
+  }
+  return `<div class="item ${i.checked ? 'done' : ''} ${i.pending ? 'pending' : ''} ${fresh.has(normName(i.name)) ? 'fresh' : ''}" data-id="${esc(i.id)}">
     <button class="check" data-act="toggle" aria-label="${i.checked ? 'Ångra' : 'Bocka av'}"></button>
-    <div class="body" data-act="edit"><div class="name">${i.qty ? `<span class="qty">${esc(i.qty)}</span>` : ''}${esc(i.name)}</div><div class="meta">${meta}</div></div>
+    <div class="body"><div data-act="edit"><div class="name">${i.qty ? `<span class="qty">${esc(i.qty)}</span>` : ''}${esc(i.name)}</div><div class="meta">${meta}</div></div>${deal}</div>
   </div>`;
 }
 
+function renderOffers(L, offers, onNames) {
+  if (!L.offers) { $('#offers').innerHTML = ''; return; }
+  const stores = (S.stores || []);
+  const byStore = new Map();
+  for (const o of offers) { if (!byStore.has(o.storeId)) byStore.set(o.storeId, []); byStore.get(o.storeId).push(o); }
+  const stars = offers.filter(o => o.star).length;
+  const filtered = (arr) => offerFilter === 'star' ? arr.filter(o => o.star) : offerFilter === 'next' ? arr.filter(o => o.upcoming) : arr;
+  const known = new Set(stores.map(s => s.id));
+  const extra = [...byStore.keys()].filter(k => !known.has(k)).map(k => ({ id: k, name: byStore.get(k)[0].store }));
+  let h = `<div class="offhead"><div><h2><span>🔥 Veckans fynd</span></h2><p>${offers.length} erbjudanden i ${byStore.size} butiker${stars ? ` · ⭐ ${stars} toppfynd` : ''}</p></div></div>
+    <div class="filters">
+      <button class="fpill ${offerFilter === 'all' ? 'on' : ''}" data-f="all">Alla</button>
+      <button class="fpill ${offerFilter === 'star' ? 'on' : ''}" data-f="star">⭐ Toppfynd</button>
+      <button class="fpill ${offerFilter === 'next' ? 'on' : ''}" data-f="next">⏭️ Kommande</button>
+    </div>`;
+  for (const s of [...stores, ...extra]) {
+    const arr = filtered(byStore.get(s.id) || []).sort((a, b) => (b.star - a.star) || (a.upcoming - b.upcoming));
+    const rec = (S.offers || []).find(o => o.storeId === s.id);
+    if (!arr.length && offerFilter !== 'all') continue;
+    const isOpen = openStores.has(s.id) || (openStores.size === 0 && s === stores[0] && arr.length);
+    h += `<details class="store b-${chainOf(s.name)}" data-store="${esc(s.id)}" ${isOpen ? 'open' : ''}>
+      <summary><span class="logo">${esc(logoText(s.name))}</span><span><span class="sname">${esc(s.name)}</span><span class="ssub">${rec ? 'Uppdaterad ' + fmtDate(rec.updated) : 'Läses in på måndag'}</span></span>
+      <span class="cnt"><b class="${arr.length ? '' : 'zero'}">${arr.length}</b><svg class="chev" width="18" height="18" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg></span></summary>
+      ${arr.length ? `<div class="cards">${arr.map((o, n) => offerCard(o, onNames, n)).join('')}</div>` : `<div class="nostore">Inga erbjudanden sparade ännu.</div>`}
+    </details>`;
+  }
+  $('#offers').innerHTML = h;
+}
+
+function offerCard(o, onNames, n) {
+  const key = o.item || o.name;
+  const added = [...onNames].some(nm => matchOffer(nm, o));
+  const em = (CAT[o.cat] || CAT.ovrigt).icon;
+  return `<div class="ocard ${o.star ? 'star' : ''} ${added ? 'added' : ''}" style="animation-delay:${Math.min(n, 8) * 40}ms">
+    ${o.upcoming ? `<span class="badge next">Från ${esc(fmtShort(o.validFrom))}</span>` : o.star ? '<span class="badge">⭐ TOPP</span>' : ''}
+    <div class="em">${em}</div>
+    <div class="t">${esc(o.name)}</div>
+    <div class="p">${esc(o.price)}</div>
+    ${o.info || o.validTo ? `<div class="i">${esc([o.info, o.validTo ? 't.o.m. ' + fmtShort(o.validTo) : ''].filter(Boolean).join(' · '))}</div>` : ''}
+    ${o.why ? `<div class="why">💡 ${esc(o.why)}</div>` : ''}
+    <button class="plus" data-add="${esc(key)}">${added ? '✓ På listan' : '+ Lägg till'}</button>
+  </div>`;
+}
+
+function fmtShort(d) {
+  if (!d) return '';
+  const x = new Date(d + 'T12:00:00');
+  return isNaN(x) ? d : x.toLocaleDateString('sv-SE', { day: 'numeric', month: 'short' });
+}
 function fmtDate(t) {
   if (!t) return '';
   const d = new Date(t), now = new Date();
@@ -129,20 +220,56 @@ function fmtDate(t) {
 }
 
 let toastT;
-function toast(msg, action, fn) {
+function toast(msg, action, fn, hot) {
   const t = $('#toast');
+  t.className = 'toast' + (hot ? ' hot' : '');
   t.innerHTML = `<span>${esc(msg)}</span>${action ? `<button>${esc(action)}</button>` : ''}`;
   if (action) t.querySelector('button').onclick = () => { t.classList.remove('show'); fn(); };
-  t.classList.add('show');
+  requestAnimationFrame(() => t.classList.add('show'));
   clearTimeout(toastT);
-  toastT = setTimeout(() => t.classList.remove('show'), action ? 4500 : 2500);
+  toastT = setTimeout(() => t.classList.remove('show'), action || hot ? 4500 : 2500);
+}
+const buzz = (ms = 12) => { try { navigator.vibrate && navigator.vibrate(ms); } catch {} };
+
+// --- konfetti ---
+const cv = $('#confetti'), cx = cv.getContext('2d');
+let parts = [], raf = 0;
+function burst(x, y, n = 26, spread = 1) {
+  const colors = ['#00d9a3', '#7c5cff', '#ff4fa3', '#ffb02e', '#2ec5ff'];
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, v = (2 + Math.random() * 6) * spread;
+    parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 4 * spread, r: 3 + Math.random() * 4, c: colors[i % colors.length], life: 1, rot: Math.random() * 6, vr: (Math.random() - .5) * .4, sq: Math.random() > .5 });
+  }
+  if (!raf) loop();
+}
+function loop() {
+  cv.width = innerWidth * devicePixelRatio; cv.height = innerHeight * devicePixelRatio;
+  cx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+  cx.clearRect(0, 0, innerWidth, innerHeight);
+  parts = parts.filter(p => p.life > 0);
+  for (const p of parts) {
+    p.x += p.vx; p.y += p.vy; p.vy += .25; p.vx *= .985; p.rot += p.vr; p.life -= .012;
+    cx.globalAlpha = Math.max(0, p.life); cx.fillStyle = p.c;
+    cx.save(); cx.translate(p.x, p.y); cx.rotate(p.rot);
+    if (p.sq) cx.fillRect(-p.r, -p.r / 2, p.r * 2, p.r); else { cx.beginPath(); cx.arc(0, 0, p.r / 1.4, 0, 7); cx.fill(); }
+    cx.restore();
+  }
+  raf = parts.length ? requestAnimationFrame(loop) : 0;
+  if (!raf) cx.clearRect(0, 0, innerWidth, innerHeight);
+}
+function celebrate(big) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  for (let i = 0; i < (big ? 6 : 1); i++) setTimeout(() => burst(innerWidth * (0.15 + Math.random() * .7), innerHeight * (.2 + Math.random() * .3), 60, 1.6), i * 180);
+  buzz([20, 40, 20]);
 }
 
 // --- åtgärder ---
-function addText(text) {
+function addText(text, quiet) {
   const L = list();
   const parsed = splitItems(text).map(parseItem).filter(Boolean);
   if (!parsed.length) return;
+  parsed.forEach(p => fresh.add(normName(p.name)));
+  buzz();
   op({ op: 'add', text, listId: L.id, by: me }, () => {
     for (const p of parsed) {
       const ex = S.items.find(i => i.listId === L.id && normName(i.name) === normName(p.name));
@@ -150,16 +277,23 @@ function addText(text) {
       else S.items.push({ id: 'tmp' + Math.random(), listId: L.id, ...p, by: me, added: Date.now(), checked: null, pending: true });
     }
   }).then(r => {
-    if (r && r.existed && r.existed.length && !r.added.length) toast(`${r.existed.join(', ')} finns redan på listan`);
+    if (r && r.existed && r.existed.length && !r.added.length) return toast(`${r.existed.join(', ')} finns redan på listan`);
+    if (quiet) return;
+    const offers = allOffers();
+    for (const p of parsed) {
+      const d = dealsFor(p.name, offers);
+      if (d.length) { toast(`🔥 ${p.name} är på erbjudande: ${d[0].price} på ${shortStore(d[0].store)}${d.length > 1 ? ` (+${d.length - 1} till)` : ''}`, null, null, true); break; }
+    }
   });
 }
 
-function toggle(id) {
+function toggle(id, el) {
   const it = S.items.find(i => i.id === id);
   if (!it || it.pending) return;
   const check = !it.checked;
+  if (check && el) { const r = el.getBoundingClientRect(); burst(r.left + r.width / 2, r.top + r.height / 2, 22); buzz(15); }
   op({ op: check ? 'check' : 'uncheck', id, by: me }, () => { it.checked = check ? { at: Date.now(), by: me } : null; });
-  if (check) toast(`${it.name} bockad`, 'Ångra', () => op({ op: 'uncheck', id }, () => { it.checked = null; }));
+  if (check) toast(`✓ ${it.name}`, 'Ångra', () => op({ op: 'uncheck', id }, () => { it.checked = null; }));
 }
 
 $('#addForm').addEventListener('submit', (e) => {
@@ -168,13 +302,48 @@ $('#addForm').addEventListener('submit', (e) => {
   if (!v) return;
   addText(v);
   $('#addInput').value = '';
+  hideSuggest();
+});
+
+// förslag medan man skriver: erbjudanden + vanliga varor
+function showSuggest() {
+  const q = $('#addInput').value.trim();
+  const box = $('#suggest');
+  if (!S || q.length < 2) return hideSuggest();
+  const last = splitItems(q).pop() || q;
+  const p = parseItem(last);
+  const name = p ? p.name : last;
+  const offers = allOffers();
+  const deals = offers.filter(o => matchOffer(name, o) || normName(o.name).includes(normName(name))).slice(0, 8);
+  const freq = S.frequent.filter(f => normName(f.name).startsWith(normName(name)) && normName(f.name) !== normName(name)).slice(0, 4);
+  if (!deals.length && !freq.length) return hideSuggest();
+  box.innerHTML = (deals.length ? `<h4>🔥 På erbjudande just nu</h4>` + deals.map(o => `
+      <button class="sg" data-sg="${esc(o.item || o.name)}"><span class="em">${(CAT[o.cat] || CAT.ovrigt).icon}</span><span class="sb"><span class="st">${o.star ? '⭐ ' : ''}${esc(o.name)}</span><span class="ss">${esc(o.store)}${o.upcoming ? ' · från ' + fmtShort(o.validFrom) : ''}</span></span><span class="sp">${esc(o.price)}</span></button>`).join('') : '')
+    + (freq.length ? `<h4>Brukar köpas</h4>` + freq.map(f => `<button class="sg" data-sg="${esc(f.name)}"><span class="em">${(CAT[parseItem(f.name)?.cat] || CAT.ovrigt).icon}</span><span class="sb"><span class="st">${esc(f.name)}</span></span></button>`).join('') : '');
+  box.hidden = false;
+}
+function hideSuggest() { $('#suggest').hidden = true; }
+$('#addInput').addEventListener('input', showSuggest);
+$('#addInput').addEventListener('focus', showSuggest);
+$('#addInput').addEventListener('blur', () => setTimeout(hideSuggest, 200));
+$('#suggest').addEventListener('pointerdown', (e) => e.preventDefault());
+$('#suggest').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-sg]');
+  if (!b) return;
+  const parts = splitItems($('#addInput').value);
+  parts.pop();
+  addText([...parts, b.dataset.sg].join(', '));
+  $('#addInput').value = '';
+  hideSuggest();
 });
 
 $('#list').addEventListener('click', (e) => {
+  const dl = e.target.closest('[data-deal]');
+  if (dl) return dealSheet(dl.dataset.deal);
   const a = e.target.closest('[data-act]');
   if (!a) return;
   const row = e.target.closest('.item');
-  if (a.dataset.act === 'toggle') toggle(row.dataset.id);
+  if (a.dataset.act === 'toggle') toggle(row.dataset.id, a);
   else if (a.dataset.act === 'edit') editSheet(row.dataset.id);
   else if (a.dataset.act === 'clear') {
     const L = list();
@@ -182,7 +351,7 @@ $('#list').addEventListener('click', (e) => {
   }
 });
 
-// chips: tryck = lägg till / bocka av, håll inne = glöm
+// snabbval: tryck = lägg till / bocka av, håll inne = glöm
 let pressT, longPressed = false;
 $('#chips').addEventListener('pointerdown', (e) => {
   const c = e.target.closest('[data-chip]');
@@ -200,20 +369,29 @@ $('#chips').addEventListener('click', (e) => {
   if (!c || longPressed) return;
   const L = list();
   const ex = S.items.find(i => i.listId === L.id && !i.checked && normName(i.name) === normName(c.dataset.chip));
-  if (ex) toggle(ex.id); else addText(c.dataset.chip);
+  if (ex) toggle(ex.id, c); else addText(c.dataset.chip);
 });
 
 $('#offers').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-offer]');
-  if (b) { e.preventDefault(); addedOffers.add(b.dataset.offer); addText(b.dataset.item); toast(`${b.dataset.item} tillagd`); return; }
+  const f = e.target.closest('[data-f]');
+  if (f) { offerFilter = f.dataset.f; render(); return; }
+  const b = e.target.closest('[data-add]');
+  if (b) {
+    e.preventDefault();
+    if (b.closest('.ocard').classList.contains('added')) return;
+    const r = b.getBoundingClientRect(); burst(r.left + r.width / 2, r.top, 18);
+    addText(b.dataset.add, true);
+    toast(`🛒 ${b.dataset.add} tillagd`);
+  }
 });
 $('#offers').addEventListener('toggle', (e) => {
   const d = e.target.closest('details[data-store]');
   if (!d) return;
   d.open ? openStores.add(d.dataset.store) : openStores.delete(d.dataset.store);
+  if (!d.open && openStores.size === 0) openStores.add('__none__');
 }, true);
 
-// --- sheets ---
+// --- ark ---
 function openSheet(html, bind) {
   $('#sheet').innerHTML = `<div class="grab"></div>` + html;
   $('#sheet').hidden = false; $('#sheetBg').hidden = false;
@@ -221,7 +399,17 @@ function openSheet(html, bind) {
   bind && bind($('#sheet'));
 }
 function closeSheet() { $('#sheet').hidden = true; $('#sheetBg').hidden = true; }
-$('#sheetBg').onclick = closeSheet;
+
+function dealSheet(id) {
+  const it = S.items.find(i => i.id === id);
+  if (!it) return;
+  const deals = dealsFor(it.name, allOffers());
+  openSheet(`<h2>🔥 ${esc(it.name)} på erbjudande</h2>
+    ${deals.map(o => `<div class="dealrow b-${chainOf(o.store)}"><span class="logo">${esc(logoText(o.store))}</span>
+      <div class="b"><div class="t">${o.star ? '⭐ ' : ''}${esc(o.name)}</div><div class="s">${esc(o.store)}${o.info ? ' · ' + esc(o.info) : ''}${o.validTo ? ' · t.o.m. ' + fmtShort(o.validTo) : ''}${o.upcoming ? ' · från ' + fmtShort(o.validFrom) : ''}</div></div>
+      <div class="p">${esc(o.price)}</div></div>`).join('')}
+    <div class="row"><button class="btn primary" id="dOk">Toppen!</button></div>`, (s) => { s.querySelector('#dOk').onclick = closeSheet; });
+}
 
 function editSheet(id) {
   const it = S.items.find(i => i.id === id);
@@ -248,12 +436,12 @@ $('#listBtn').onclick = () => {
   const L = list();
   openSheet(`<h2>Listor</h2>
     ${S.lists.map(l => `<button class="menuitem ${l.id === L.id ? 'cur' : ''}" data-l="${esc(l.id)}">${esc(l.name)} <span class="n">${S.items.filter(i => i.listId === l.id && !i.checked).length}</span></button>`).join('')}
-    <button class="menuitem" id="lNew" style="color:var(--accent)">＋ Ny lista</button>
+    <button class="menuitem" id="lNew" style="color:var(--violet)">＋ Ny lista</button>
     <h3>Den här listan</h3>
     <div class="pills">
       <button class="pill" id="lRen">Byt namn</button>
       <button class="pill ${L.offers ? 'on' : ''}" id="lOff">${L.offers ? '✓ ' : ''}Visa erbjudanden</button>
-      ${S.lists.length > 1 ? '<button class="pill" id="lDel" style="color:var(--danger)">Ta bort lista</button>' : ''}
+      ${S.lists.length > 1 ? '<button class="pill" id="lDel" style="color:#ff3b5c">Ta bort lista</button>' : ''}
     </div>`, (s) => {
     s.querySelectorAll('[data-l]').forEach(b => b.onclick = () => { curList = b.dataset.l; render(); closeSheet(); window.scrollTo(0, 0); });
     s.querySelector('#lNew').onclick = async () => {
@@ -285,7 +473,7 @@ $('#settingsBtn').onclick = () => {
     <label>Ditt namn (visas på varor du lägger till)</label>
     <input type="text" id="sName" value="${esc(me)}">
 
-    <h3>👨‍👩‍👧 Dela med familjen</h3>
+    <h3>👨‍👩‍👧‍👦 Dela med familjen</h3>
     <p>Skicka länken till familjen. Öppna den i Safari/Chrome och välj <b>Dela → Lägg till på hemskärmen</b>. Länken innehåller er hemliga familjekod – dela den bara inom familjen.</p>
     <code class="code" id="sShare">${esc(share)}</code><button class="copy" data-copy="#sShare">Kopiera länk</button>
 
@@ -304,22 +492,21 @@ $('#settingsBtn').onclick = () => {
 
     <h3>✨ Claude & ChatGPT</h3>
     <p><b>Claude:</b> Inställningar → Kopplingar (Connectors) → <b>Lägg till anpassad koppling</b>. Namn: Claessons inköp, URL: nedan.<br>
-    <b>ChatGPT:</b> Inställningar → Appar och kopplingar → Avancerat → Utvecklarläge → <b>Skapa</b>, URL: nedan, autentisering: ingen.<br>
-    Sedan kan du skriva ”lägg till tacokrydda och gräddfil på inköpslistan”.</p>
+    <b>ChatGPT:</b> Inställningar → Appar och kopplingar → Avancerat → Utvecklarläge → <b>Skapa</b>, URL: nedan, autentisering: ingen.</p>
     <code class="code" id="sMcp">${esc(mcp)}</code><button class="copy" data-copy="#sMcp">Kopiera kopplings-URL</button>
 
     <h3>🏷️ Butiker för erbjudanden</h3>
-    <p>En butik per rad. Erbjudanden läses in varje måndag.</p>
-    <textarea id="sStores" style="min-height:110px">${esc((S.stores || []).map(s => s.name).join('\n'))}</textarea>
+    <p>En butik per rad, i den ordning de ska visas. Erbjudanden läses in varje måndag.</p>
+    <textarea id="sStores" style="min-height:200px">${esc((S.stores || []).map(s => s.name).join('\n'))}</textarea>
 
-    <h3>❤️ Vad familjen gillar</h3>
-    <p>Klistra in en lista över varor ni brukar köpa, kost, favoritmärken och sådant ni vill undvika. Används för att välja erbjudanden.</p>
-    <textarea id="sPrefs" placeholder="T.ex. Vi är 4 personer, 2 barn. Köper ofta kyckling, laxfilé, pasta, mellanmjölk, Bregott…">${esc(S.prefs || '')}</textarea>
+    <h3>❤️ Erbjudandeprofil</h3>
+    <p>Instruktionen AI:n följer när den väljer erbjudanden: vad ni gillar, recept, prisankare och butiker.</p>
+    <textarea id="sPrefs" style="min-height:260px">${esc(S.prefs || '')}</textarea>
 
     <div class="row"><button class="btn" id="sClose">Stäng</button><button class="btn primary" id="sSave">Spara</button></div>`, (s) => {
     s.querySelectorAll('[data-copy]').forEach(b => b.onclick = async () => {
       const t = s.querySelector(b.dataset.copy).textContent;
-      try { await navigator.clipboard.writeText(t); toast('Kopierat'); } catch { prompt('Kopiera:', t); }
+      try { await navigator.clipboard.writeText(t); toast('📋 Kopierat'); } catch { prompt('Kopiera:', t); }
     });
     s.querySelector('#sClose').onclick = closeSheet;
     s.querySelector('#sSave').onclick = async () => {
@@ -333,31 +520,32 @@ $('#settingsBtn').onclick = () => {
         const stores = names.map(n => S.stores.find(x => x.name === n) || { name: n });
         await op({ op: 'setStores', stores });
       }
-      closeSheet(); toast('Sparat');
+      closeSheet(); render(); toast('✨ Sparat');
     };
   });
 };
 
-// --- start: kod och namn ---
+// --- start ---
 function showKeyScreen(msg) {
-  document.body.innerHTML = `<div class="who"><h1>Claessons inköp</h1>
+  document.querySelector('#app').innerHTML = `<div class="who"><h1>Claessons inköp</h1>
     <p>${esc(msg || 'Öppna länken du fått från familjen, eller skriv in familjekoden.')}</p>
-    <form id="kf"><input type="text" id="kIn" placeholder="Familjekod" style="width:100%;height:50px;border:0;border-radius:14px;background:var(--bg2);padding:0 16px;font-size:18px">
+    <form id="kf"><input type="text" id="kIn" placeholder="Familjekod" style="width:100%;height:56px;border:0;border-radius:18px;background:var(--glass2);padding:0 18px;font-size:18px">
     <button class="btn primary" style="width:100%;margin-top:12px">Fortsätt</button></form></div>`;
+  document.querySelector('.dock').style.display = 'none';
   document.querySelector('#kf').onsubmit = (e) => {
     e.preventDefault();
     const k = document.querySelector('#kIn').value.trim();
-    if (k) location.href = '/#k=' + encodeURIComponent(k), location.reload();
+    if (k) { location.hash = 'k=' + encodeURIComponent(k); location.reload(); }
   };
 }
 
 function askName() {
   const people = (S && S.people) || [];
-  openSheet(`<h2>Vem är du?</h2><p>Ditt namn visas på varorna du lägger till.</p>
+  openSheet(`<h2>Vem är du? 👋</h2><p>Ditt namn visas på varorna du lägger till.</p>
     <div class="pills">${people.map(p => `<button class="pill" data-p="${esc(p)}">${esc(p)}</button>`).join('')}</div>
     <label>${people.length ? 'Eller skriv ditt namn' : 'Ditt namn'}</label><input type="text" id="nIn" placeholder="t.ex. Johan">
-    <div class="row"><button class="btn primary" id="nOk">Klar</button></div>`, (s) => {
-    const done = (n) => { me = n; localStorage.setItem(LS.name, me); closeSheet(); };
+    <div class="row"><button class="btn primary" id="nOk">Kör! 🚀</button></div>`, (s) => {
+    const done = (n) => { me = n; localStorage.setItem(LS.name, me); closeSheet(); render(); celebrate(false); };
     s.querySelectorAll('[data-p]').forEach(b => b.onclick = () => done(b.dataset.p));
     s.querySelector('#nOk').onclick = () => { const n = s.querySelector('#nIn').value.trim(); if (n) done(n); };
   });

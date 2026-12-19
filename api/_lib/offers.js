@@ -98,9 +98,10 @@ async function lidl() {
 }
 
 export async function fetchOffers(store) {
-  const chain = store.chain || (/willys/i.test(store.name) ? 'willys' : /hemk/i.test(store.name) ? 'hemkop' : /lidl/i.test(store.name) ? 'lidl' : /ica/i.test(store.name) ? 'ica' : '');
+  const chain = store.chain || (/willys/i.test(store.name) ? 'willys' : /hemk/i.test(store.name) ? 'hemkop' : /lidl/i.test(store.name) ? 'lidl' : /ica/i.test(store.name) ? 'ica' : /coop/i.test(store.name) ? 'coop' : /city ?gross/i.test(store.name) ? 'citygross' : '');
   if (chain === 'willys' || chain === 'hemkop') return axfood(chain, store);
   if (chain === 'lidl') return lidl();
   if (chain === 'ica') throw new Error('ICA tillåter inte automatisk hämtning');
+  if (chain === 'coop' || chain === 'citygross' || chain === 'eko') throw new Error('automatisk hämtning finns inte för ' + store.name + ' ännu');
   throw new Error('okänd kedja');
 }

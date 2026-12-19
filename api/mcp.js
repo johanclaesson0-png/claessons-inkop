@@ -58,13 +58,13 @@ const TOOLS = [
   },
   {
     name: 'visa_preferenser',
-    description: 'Visar familjens preferenser (vad de brukar köpa och tycker om), de mest köpta varorna och vilka butiker som bevakas. Använd inför att välja erbjudanden.',
+    description: 'Visar familjens erbjudandeprofil (permanent instruktion för urval av erbjudanden: prioriteringar, bevakningslista, recept, prisankare, butiker), de mest köpta varorna och vilka butiker som bevakas. Läs ALLTID denna innan du väljer erbjudanden.',
     inputSchema: { type: 'object', properties: {} },
     annotations: { readOnlyHint: true },
   },
   {
     name: 'spara_preferenser',
-    description: 'Ersätter familjens preferenstext (vad de brukar köpa, kost, märken, saker att undvika).',
+    description: 'Ersätter hela erbjudandeprofilen. Används för att successivt utveckla profilen utifrån recept, faktiska inköp, önskemål och återkoppling: läs först med visa_preferenser, ändra försiktigt och spara hela texten.',
     inputSchema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] },
   },
   {
@@ -75,7 +75,7 @@ const TOOLS = [
   },
   {
     name: 'spara_erbjudanden',
-    description: 'Sparar veckans utvalda erbjudanden för en butik (ersätter tidigare). De visas i appen under butikens namn så familjen kan trycka in dem på listan. Välj 5–15 relevanta erbjudanden.',
+    description: 'Sparar veckans utvalda erbjudanden för en butik (ersätter butikens tidigare erbjudanden). De visas i appen under butikens namn, och appen markerar automatiskt varor på listan som är på erbjudande. Följ familjens erbjudandeprofil (visa_preferenser): hellre ett relevant erbjudande för mycket än ett för lite, normalt 4–15 per butik, upp till 80. Markera de bästa fynden med stjarna. Kommande veckas verifierade kampanjer får giltig_fran i framtiden.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -90,7 +90,9 @@ const TOOLS = [
               info: { type: 'string', description: 'Kort info, jämförpris, villkor' },
               giltig_till: { type: 'string', description: 'Datum YYYY-MM-DD' },
               vara: { type: 'string', description: 'Kort varunamn som läggs på listan, t.ex. "Kycklingfilé"' },
-              varfor: { type: 'string', description: 'Kort motivering, t.ex. "Ni köper ofta kyckling"' },
+              varfor: { type: 'string', description: 'Kort relevans, t.ex. "pannbiff/tacopaj"' },
+              stjarna: { type: 'boolean', description: 'true för extra attraktiva fynd (⭐)' },
+              giltig_fran: { type: 'string', description: 'Startdatum YYYY-MM-DD (för kommande kampanjer)' },
             },
             required: ['namn'],
           },
