@@ -1,9 +1,10 @@
-import { parseItem, splitItems, normName, CATEGORIES, matchOffer } from '/parse.js';
+import { parseItem, splitItems, normName, stem, CATEGORIES, matchOffer } from '/parse.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const LS = { key: 'ci_key', name: 'ci_name', list: 'ci_list' };
+const LS = { key: 'ci_key', name: 'ci_name', list: 'ci_list', look: 'ci_look', store: 'ci_store' };
 const CAT = Object.fromEntries(CATEGORIES.map(c => [c.id, c]));
+const CORD = Object.fromEntries(CATEGORIES.map((c, n) => [c.id, n]));
 
 // --- familjekod: från #k=... eller sparad ---
 let KEY = '';
@@ -17,7 +18,17 @@ let S = null;
 let curList = localStorage.getItem(LS.list) || '';
 let pending = 0;
 let offerFilter = 'all';
-const openStores = new Set();
+let curStore = localStorage.getItem(LS.store) || '';
+
+// --- utseende per telefon (sparas bara lokalt, inga konton behövs) ---
+let look = {};
+try { look = JSON.parse(localStorage.getItem(LS.look) || '{}'); } catch {}
+function applyLook() {
+  const d = document.documentElement;
+  for (const k of ['theme', 'size', 'mode', 'fx']) { if (look[k]) d.dataset[k] = look[k]; else delete d.dataset[k]; }
+  localStorage.setItem(LS.look, JSON.stringify(look));
+}
+const fxOn = () => look.fx !== 'off' && !matchMedia('(prefers-reduced-motion: reduce)').matches;
 const fresh = new Set();
 let lastOpen = -1;
 
@@ -82,15 +93,11 @@ function dealsFor(name, offers) {
   return offers.filter(o => matchOffer(name, o)).sort((a, b) => (b.star - a.star) || (a.upcoming - b.upcoming));
 }
 const shortStore = (s) => String(s).replace(/^ICA Supermarket /, 'ICA ').replace(/^Stora /, '');
+const CHAIN = { hemkop: 'Hemköp', willys: 'Willys', lidl: 'Lidl', coop: 'Coop', ica: 'ICA', citygross: 'City Gross', eko: 'EKO' };
+const tabName = (s) => { const n = shortStore(s); const c = CHAIN[chainOf(n)]; const rest = c && n.toLowerCase().startsWith(c.toLowerCase()) ? n.slice(c.length).trim() : ''; return rest && rest.length < 14 ? `${c} ${rest}` : n; };
 
 // --- rendering ---
 function list() { return S ? (S.lists.find(l => l.id === curList) || S.lists[0]) : null; }
-
-function greet() {
-  const h = new Date().getHours();
-  const g = h < 5 ? 'God natt' : h < 10 ? 'God morgon' : h < 14 ? 'Hej' : h < 18 ? 'God eftermiddag' : 'God kväll';
-  return `${g}${me ? ', ' + me : ''} 👋`;
-}
 
 function render() {
   if (!S) return;
@@ -98,7 +105,6 @@ function render() {
   curList = L.id;
   localStorage.setItem(LS.list, curList);
   $('#listName').textContent = L.name;
-  $('#hello').textContent = greet();
   document.title = L.name + ' – Claessons inköp';
   const items = S.items.filter(i => i.listId === L.id);
   const open = items.filter(i => !i.checked);
@@ -107,19 +113,17 @@ function render() {
   const dealMap = new Map(open.map(i => [i.id, dealsFor(i.name, offers)]));
   const onDeal = [...dealMap.values()].filter(d => d.length).length;
 
-  // statistik
+  // statistik: liten text + tunn progressbar
   const pct = items.length ? Math.round(done.length / items.length * 100) : 0;
-  $('#ringBar').style.strokeDashoffset = String(113.1 * (1 - pct / 100));
-  $('#ringPct').textContent = pct + '%';
-  $('#statMain').textContent = !items.length ? 'Listan är tom' : open.length ? `${open.length} kvar att handla` : 'Allt handlat!';
-  $('#statSub').innerHTML = [done.length ? `${done.length} klara` : '', onDeal ? `<span class="hot">🔥 ${onDeal} på erbjudande</span>` : '',
-    !items.length && offers.length ? `${offers.length} erbjudanden denna vecka` : ''].filter(Boolean).join(' · ') || 'Lägg till något nedan ✨';
+  $('#progBar').style.width = pct + '%';
+  $('#stat').innerHTML = !items.length ? '' : (open.length ? `${open.length} kvar` : '✓ Klart') + (onDeal ? ` · <span class="hot">🔥${onDeal}</span>` : '');
   if (lastOpen > 0 && open.length === 0 && items.length) celebrate(true);
   lastOpen = open.length;
 
   // snabbval
   const onNames = new Set(open.map(i => normName(i.name)));
-  const freq = S.frequent.slice(0, 18);
+  const seen = new Set();
+  const freq = S.frequent.filter(f => { const k = stem(f.name); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 18);
   $('#chips').innerHTML = freq.map(f => {
     const deal = !onNames.has(normName(f.name)) && dealsFor(f.name, offers).length;
     return `<button class="chip ${onNames.has(normName(f.name)) ? 'on' : ''}" data-chip="${esc(f.name)}">${esc(f.name)}${deal ? '<span class="tag">🔥</span>' : ''}</button>`;
@@ -151,11 +155,11 @@ function itemHtml(i, deals) {
   let deal = '';
   if (deals && deals.length) {
     const d = deals[0], stores = new Set(deals.map(x => x.storeId)).size;
-    deal = `<button class="deal" data-deal="${esc(i.id)}"><span class="fire">🔥</span>${esc(d.price)} · ${esc(shortStore(d.store))}${stores > 1 ? `<span class="more">+${stores - 1}</span>` : ''}</button>`;
+    deal = `<button class="deal" data-deal="${esc(i.id)}"><b><span class="fire">🔥</span> ${esc(d.price)}</b><small>${esc(CHAIN[chainOf(d.store)] || shortStore(d.store))}${stores > 1 ? ` +${stores - 1}` : ''}</small></button>`;
   }
   return `<div class="item ${i.checked ? 'done' : ''} ${i.pending ? 'pending' : ''} ${fresh.has(normName(i.name)) ? 'fresh' : ''}" data-id="${esc(i.id)}">
     <button class="check" data-act="toggle" aria-label="${i.checked ? 'Ångra' : 'Bocka av'}"></button>
-    <div class="body"><div data-act="edit"><div class="name">${i.qty ? `<span class="qty">${esc(i.qty)}</span>` : ''}${esc(i.name)}</div><div class="meta">${meta}</div></div>${deal}</div>
+    <div class="body"><div data-act="edit"><div class="name">${i.qty ? `<span class="qty">${esc(i.qty)}</span>` : ''}${esc(i.name)}</div><div class="meta">${meta}</div></div></div>${deal}
   </div>`;
 }
 
@@ -164,42 +168,38 @@ function renderOffers(L, offers, onNames) {
   const stores = (S.stores || []);
   const byStore = new Map();
   for (const o of offers) { if (!byStore.has(o.storeId)) byStore.set(o.storeId, []); byStore.get(o.storeId).push(o); }
-  const stars = offers.filter(o => o.star).length;
-  const filtered = (arr) => offerFilter === 'star' ? arr.filter(o => o.star) : offerFilter === 'next' ? arr.filter(o => o.upcoming) : arr;
+  const filtered = (arr) => (offerFilter === 'star' ? arr.filter(o => o.star) : offerFilter === 'next' ? arr.filter(o => o.upcoming) : arr)
+    .slice().sort((a, b) => (b.star - a.star) || (a.upcoming - b.upcoming) || (CORD[a.cat] ?? 99) - (CORD[b.cat] ?? 99));
   const known = new Set(stores.map(s => s.id));
   const extra = [...byStore.keys()].filter(k => !known.has(k)).map(k => ({ id: k, name: byStore.get(k)[0].store }));
-  let h = `<div class="offhead"><div><h2><span>🔥 Veckans fynd</span></h2><p>${offers.length} erbjudanden i ${byStore.size} butiker${stars ? ` · ⭐ ${stars} toppfynd` : ''}</p></div></div>
-    <div class="filters">
-      <button class="fpill ${offerFilter === 'all' ? 'on' : ''}" data-f="all">Alla</button>
-      <button class="fpill ${offerFilter === 'star' ? 'on' : ''}" data-f="star">⭐ Toppfynd</button>
-      <button class="fpill ${offerFilter === 'next' ? 'on' : ''}" data-f="next">⏭️ Kommande</button>
-    </div>`;
-  for (const s of [...stores, ...extra]) {
-    const arr = filtered(byStore.get(s.id) || []).sort((a, b) => (b.star - a.star) || (a.upcoming - b.upcoming));
+  const all = [...stores, ...extra].filter(s => byStore.has(s.id));
+  if (!all.length) { $('#offers').innerHTML = ''; return; }
+  if (curStore !== 'all' && !all.some(s => s.id === curStore)) curStore = all[0].id;
+  const total = filtered(offers).length;
+  let h = `<div class="offhead"><h2><span>🔥 Veckans fynd</span></h2>
+      <div class="seg"><button class="${offerFilter === 'all' ? 'on' : ''}" data-f="all">Alla</button><button class="${offerFilter === 'star' ? 'on' : ''}" data-f="star">⭐ Topp</button>${offers.some(o => o.upcoming) ? `<button class="${offerFilter === 'next' ? 'on' : ''}" data-f="next">Kommande</button>` : ''}</div></div>
+    <div class="stabs">${all.map(s => `<button class="stab b-${chainOf(s.name)} ${s.id === curStore ? 'on' : ''}" data-st="${esc(s.id)}"><span class="logo">${esc(logoText(s.name))}</span>${esc(tabName(s.name))}<span class="c">${filtered(byStore.get(s.id)).length}</span></button>`).join('')}
+      <button class="stab all ${curStore === 'all' ? 'on' : ''}" data-st="all">Alla butiker<span class="c">${total}</span></button></div>`;
+  for (const s of (curStore === 'all' ? all : all.filter(x => x.id === curStore))) {
+    const arr = filtered(byStore.get(s.id) || []);
     const rec = (S.offers || []).find(o => o.storeId === s.id);
-    if (!arr.length && offerFilter !== 'all') continue;
-    const isOpen = openStores.has(s.id) || (openStores.size === 0 && s === stores[0] && arr.length);
-    h += `<details class="store b-${chainOf(s.name)}" data-store="${esc(s.id)}" ${isOpen ? 'open' : ''}>
-      <summary><span class="logo">${esc(logoText(s.name))}</span><span><span class="sname">${esc(s.name)}</span><span class="ssub">${rec ? 'Uppdaterad ' + fmtDate(rec.updated) : 'Läses in på måndag'}</span></span>
-      <span class="cnt"><b class="${arr.length ? '' : 'zero'}">${arr.length}</b><svg class="chev" width="18" height="18" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg></span></summary>
-      ${arr.length ? `<div class="cards">${arr.map((o, n) => offerCard(o, onNames, n)).join('')}</div>` : `<div class="nostore">Inga erbjudanden sparade ännu.</div>`}
-    </details>`;
+    const until = [...new Set(arr.map(o => o.validTo).filter(Boolean))].sort()[0];
+    h += `<div class="oblock b-${chainOf(s.name)}"><div class="ohead"><span class="logo">${esc(logoText(s.name))}</span><span><span class="sname">${esc(s.name)}</span><span class="ssub">${arr.length} erbjudanden${until ? ' · gäller t.o.m. ' + fmtShort(until) : ''}${rec ? ' · uppd. ' + fmtDate(rec.updated) : ''}</span></span></div>
+      ${arr.length ? arr.map(o => offerRow(o, onNames)).join('') : `<div class="nostore">Inga ${offerFilter === 'star' ? 'toppfynd' : 'erbjudanden'} här.</div>`}</div>`;
   }
   $('#offers').innerHTML = h;
 }
 
-function offerCard(o, onNames, n) {
+function offerRow(o, onNames) {
   const key = o.item || o.name;
   const added = [...onNames].some(nm => matchOffer(nm, o));
   const em = (CAT[o.cat] || CAT.ovrigt).icon;
-  return `<div class="ocard ${o.star ? 'star' : ''} ${added ? 'added' : ''}" style="animation-delay:${Math.min(n, 8) * 40}ms">
-    ${o.upcoming ? `<span class="badge next">Från ${esc(fmtShort(o.validFrom))}</span>` : o.star ? '<span class="badge">⭐ TOPP</span>' : ''}
-    <div class="em">${em}</div>
-    <div class="t">${esc(o.name)}</div>
-    <div class="p">${esc(o.price)}</div>
-    ${o.info || o.validTo ? `<div class="i">${esc([o.info, o.validTo ? 't.o.m. ' + fmtShort(o.validTo) : ''].filter(Boolean).join(' · '))}</div>` : ''}
-    ${o.why ? `<div class="why">💡 ${esc(o.why)}</div>` : ''}
-    <button class="plus" data-add="${esc(key)}">${added ? '✓ På listan' : '+ Lägg till'}</button>
+  const sub = [o.upcoming ? `<span class="next">från ${esc(fmtShort(o.validFrom))}</span>` : '', o.why ? `<span class="why">${esc(o.why)}</span>` : '', esc(o.info || '')].filter(Boolean).join(' · ');
+  return `<div class="orow ${o.star ? 'star' : ''} ${added ? 'added' : ''}">
+    <span class="oem">${em}</span>
+    <div class="ob"><div class="ot">${o.star ? '⭐ ' : ''}${esc(o.name)}</div>${sub ? `<div class="os">${sub}</div>` : ''}</div>
+    <span class="op">${esc(o.price)}</span>
+    <button class="oadd" data-add="${esc(key)}" aria-label="${added ? 'På listan' : 'Lägg till ' + esc(key)}">${added ? '✓' : '+'}</button>
   </div>`;
 }
 
@@ -235,6 +235,7 @@ const buzz = (ms = 12) => { try { navigator.vibrate && navigator.vibrate(ms); } 
 const cv = $('#confetti'), cx = cv.getContext('2d');
 let parts = [], raf = 0;
 function burst(x, y, n = 26, spread = 1) {
+  if (!fxOn()) return;
   const colors = ['#00d9a3', '#7c5cff', '#ff4fa3', '#ffb02e', '#2ec5ff'];
   for (let i = 0; i < n; i++) {
     const a = Math.random() * Math.PI * 2, v = (2 + Math.random() * 6) * spread;
@@ -258,7 +259,7 @@ function loop() {
   if (!raf) cx.clearRect(0, 0, innerWidth, innerHeight);
 }
 function celebrate(big) {
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (!fxOn()) return;
   for (let i = 0; i < (big ? 6 : 1); i++) setTimeout(() => burst(innerWidth * (0.15 + Math.random() * .7), innerHeight * (.2 + Math.random() * .3), 60, 1.6), i * 180);
   buzz([20, 40, 20]);
 }
@@ -375,21 +376,16 @@ $('#chips').addEventListener('click', (e) => {
 $('#offers').addEventListener('click', (e) => {
   const f = e.target.closest('[data-f]');
   if (f) { offerFilter = f.dataset.f; render(); return; }
+  const t = e.target.closest('[data-st]');
+  if (t) { curStore = t.dataset.st; localStorage.setItem(LS.store, curStore); render(); return; }
   const b = e.target.closest('[data-add]');
   if (b) {
-    e.preventDefault();
-    if (b.closest('.ocard').classList.contains('added')) return;
+    if (b.closest('.orow').classList.contains('added')) return;
     const r = b.getBoundingClientRect(); burst(r.left + r.width / 2, r.top, 18);
     addText(b.dataset.add, true);
     toast(`🛒 ${b.dataset.add} tillagd`);
   }
 });
-$('#offers').addEventListener('toggle', (e) => {
-  const d = e.target.closest('details[data-store]');
-  if (!d) return;
-  d.open ? openStores.add(d.dataset.store) : openStores.delete(d.dataset.store);
-  if (!d.open && openStores.size === 0) openStores.add('__none__');
-}, true);
 
 // --- ark ---
 function openSheet(html, bind) {
@@ -469,9 +465,22 @@ $('#settingsBtn').onclick = () => {
   const origin = location.origin;
   const share = `${origin}/#k=${KEY}`;
   const mcp = `${origin}/api/mcp?key=${KEY}`;
+  const opt = (k, v, label, cls = 'pill') => `<button class="${cls} ${(look[k] || '') === v ? 'on' : ''}" data-look="${k}" data-v="${v}">${label}</button>`;
+  const THEMES = [['', 'Norrsken', 'linear-gradient(135deg,#00d9a3,#7c5cff,#ff4fa3)'], ['hav', 'Hav', 'linear-gradient(135deg,#00d4ff,#0a84ff,#5e5ce6)'], ['skog', 'Skog', 'linear-gradient(135deg,#a3e635,#10b981,#0d9488)'], ['sol', 'Solnedgång', 'linear-gradient(135deg,#ffb02e,#ff4f6d,#c026d3)'], ['lugn', 'Lugn', 'linear-gradient(135deg,#a3acbd,#5b6478)']];
   openSheet(`<h2>Inställningar</h2>
     <label>Ditt namn (visas på varor du lägger till)</label>
     <input type="text" id="sName" value="${esc(me)}">
+
+    <h3>🎨 Mitt utseende</h3>
+    <p>Gäller bara den här telefonen – alla i familjen kan välja sitt eget.</p>
+    <label>Färg</label>
+    <div class="swatches">${THEMES.map(([v, n, g]) => `<button class="sw ${(look.theme || '') === v ? 'on' : ''}" data-look="theme" data-v="${v}"><i style="background:${g}"></i>${n}</button>`).join('')}</div>
+    <label>Textstorlek</label>
+    <div class="pills">${opt('size', 's', 'Liten')}${opt('size', '', 'Normal')}${opt('size', 'l', 'Stor')}${opt('size', 'xl', 'Extra stor')}</div>
+    <label>Ljust / mörkt</label>
+    <div class="pills">${opt('mode', '', 'Som telefonen')}${opt('mode', 'light', '☀️ Ljust')}${opt('mode', 'dark', '🌙 Mörkt')}</div>
+    <label>Effekter (konfetti, rörlig bakgrund)</label>
+    <div class="pills">${opt('fx', '', '✨ På')}${opt('fx', 'off', 'Av')}</div>
 
     <h3>👨‍👩‍👧‍👦 Dela med familjen</h3>
     <p>Skicka länken till familjen. Öppna den i Safari/Chrome och välj <b>Dela → Lägg till på hemskärmen</b>. Länken innehåller er hemliga familjekod – dela den bara inom familjen.</p>
@@ -507,6 +516,11 @@ $('#settingsBtn').onclick = () => {
     s.querySelectorAll('[data-copy]').forEach(b => b.onclick = async () => {
       const t = s.querySelector(b.dataset.copy).textContent;
       try { await navigator.clipboard.writeText(t); toast('📋 Kopierat'); } catch { prompt('Kopiera:', t); }
+    });
+    s.querySelectorAll('[data-look]').forEach(b => b.onclick = () => {
+      look[b.dataset.look] = b.dataset.v; applyLook();
+      s.querySelectorAll(`[data-look="${b.dataset.look}"]`).forEach(x => x.classList.toggle('on', x === b));
+      if (b.dataset.look === 'fx' && b.dataset.v === '') celebrate(false);
     });
     s.querySelector('#sClose').onclick = closeSheet;
     s.querySelector('#sSave').onclick = async () => {
@@ -561,4 +575,5 @@ async function start() {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
   window.addEventListener('focus', () => load());
 }
+applyLook();
 start();
