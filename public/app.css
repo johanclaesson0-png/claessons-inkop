@@ -331,3 +331,51 @@ input, textarea, select { font: inherit; color: inherit; }
 .board .seg { margin: 0 auto 14px; width: max-content; }
 :root:not([data-style=fun]) .stab.on { background: var(--b1); color: #fff; }
 :root:not([data-style=fun]) .stab.all.on { background: var(--text); color: var(--bg); }
+
+/* --- mikrofon/pil syns bara i Ren lista --- */
+.mic, .morebtn { display: none; }
+
+/* =========================================================
+   REN LISTA (som Matlistan): grön rubrik, lila snabbval,
+   sökfält överst med mikrofon, bara varunamn i listan.
+   ========================================================= */
+:root[data-style=ren] { --violet: #4fbf98; --chipOn: #8479c4; --field: #f0f2f1; --bg: #ffffff; --line: #eceeed; }
+@media (prefers-color-scheme: dark) { :root[data-style=ren]:not([data-mode=light]) { --violet: #5fd0a8; --chipOn: #8f86d6; --field: #232327; --bg: #121214; --line: #26262a; } }
+:root[data-style=ren][data-mode=dark] { --violet: #5fd0a8; --chipOn: #8f86d6; --field: #232327; --bg: #121214; --line: #26262a; }
+:root[data-style=ren] body { background: color-mix(in srgb, var(--field) 55%, var(--bg)); }
+:root[data-style=ren] .top { background: transparent; position: static; padding: calc(18px + env(safe-area-inset-top)) 24px 10px; }
+:root[data-style=ren] .title { font-weight: 500; font-size: 2.15rem; letter-spacing: .2px; }
+:root[data-style=ren] .title svg, :root[data-style=ren] .stat, :root[data-style=ren] .prog { display: none; }
+:root[data-style=ren] .glassbtn { color: var(--muted); opacity: .8; }
+:root[data-style=ren] .chips { background: var(--bg); border-radius: 22px 22px 0 0; padding: 14px 18px 16px; gap: 14px; box-shadow: 0 -6px 20px -14px rgba(0,0,0,.25); }
+:root[data-style=ren] .chip { font-size: 1.12rem; font-weight: 400; padding: 7px 14px; }
+:root[data-style=ren] .chip.on { font-weight: 500; }
+:root[data-style=ren] .dock { position: relative; z-index: 2; background: var(--bg); padding: 22px 24px 18px; border-radius: 22px 22px 0 0; box-shadow: 0 -8px 22px -16px rgba(0,0,0,.3); margin-top: -4px; }
+:root[data-style=ren] .dock::before { content: ""; position: absolute; top: 9px; left: 50%; width: 52px; height: 5px; margin-left: -26px; border-radius: 3px; background: var(--line); }
+:root[data-style=ren] .dock > * { max-width: none; }
+:root[data-style=ren] .dock { display: flex; flex-direction: column-reverse; }
+:root[data-style=ren] .suggest { margin: 8px 0 0; }
+:root[data-style=ren] .addbar { position: relative; gap: 14px; }
+:root[data-style=ren] .addbar input { height: 56px; border-radius: 6px; padding: 0 52px 0 18px; font-size: max(16px, 1.12rem); }
+:root[data-style=ren] .addbar input::placeholder { color: var(--text); opacity: .85; font-weight: 400; }
+:root[data-style=ren] .mic { display: grid; place-items: center; position: absolute; right: 70px; top: 0; width: 46px; height: 56px; color: var(--text); }
+:root[data-style=ren] .mic.on { color: #e0533d; }
+:root[data-style=ren] .morebtn { display: grid; place-items: center; width: 56px; height: 56px; flex: none; border-radius: 6px; background: var(--field); color: var(--text); }
+:root[data-style=ren] .addbtn { display: none; }
+:root[data-style=ren] #app { background: transparent; }
+:root[data-style=ren] .list { background: var(--bg); padding: 0 24px 10px; min-height: 55vh; }
+:root[data-style=ren] .cat { margin: 0; padding: 0; }
+:root[data-style=ren] .cat h2, :root[data-style=ren] .item .check, :root[data-style=ren] .item .meta, :root[data-style=ren] .item .deal { display: none; }
+:root[data-style=ren] .item { min-height: 0; border-top: 0; border-bottom: 1px solid var(--line); gap: 0; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: pointer; }
+:root[data-style=ren] .item .body { padding: 20px 0; }
+:root[data-style=ren] .item .name { font-size: 1.2rem; font-weight: 500; }
+:root[data-style=ren] .item .qty { background: none; color: var(--muted); padding: 0; margin-right: 8px; font-weight: 500; font-size: 1.05rem; }
+:root[data-style=ren] .item.done .name { color: var(--muted); font-weight: 400; }
+:root[data-style=ren] .donecard { margin-top: 18px; }
+:root[data-style=ren] .donecard h2 { display: flex; margin: 8px 0 0; }
+:root[data-style=ren] .donecard h2 .ico { display: none; }
+:root[data-style=ren] .empty .big { font-size: 2.4rem; }
+:root[data-style=ren] .offers { background: var(--bg); margin-top: 0; padding: 22px 16px 0; border-top: 8px solid var(--field); }
+:root[data-style=ren] .bottomspace { height: calc(30px + env(safe-area-inset-bottom)); background: var(--bg); }
+:root[data-style=ren] .addbar input { flex: 1 1 auto; min-width: 0; width: auto; }
+:root[data-style=ren] .addbar { display: flex; align-items: center; width: 100%; }

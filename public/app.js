@@ -27,7 +27,14 @@ function applyLook() {
   const d = document.documentElement;
   for (const k of ['style', 'theme', 'size', 'mode', 'fx']) { if (look[k]) d.dataset[k] = look[k]; else delete d.dataset[k]; }
   localStorage.setItem(LS.look, JSON.stringify(look));
+  // I "Ren lista" ligger skrivfältet överst, direkt under snabbvalen
+  const dock = document.querySelector('.dock'), chips = document.querySelector('#chips');
+  if (dock && chips) {
+    if (look.style === 'ren') { if (dock.parentElement !== chips.parentElement) chips.after(dock); }
+    else if (dock.parentElement !== document.body) document.body.insertBefore(dock, document.querySelector('#toast'));
+  }
 }
+const isRen = () => look.style === 'ren';
 const fxOn = () => look.style === 'fun' && look.fx !== 'off' && !matchMedia('(prefers-reduced-motion: reduce)').matches;
 const fresh = new Set();
 let lastOpen = -1;
@@ -342,15 +349,43 @@ $('#list').addEventListener('click', (e) => {
   const dl = e.target.closest('[data-deal]');
   if (dl) return dealSheet(dl.dataset.deal);
   const a = e.target.closest('[data-act]');
-  if (!a) return;
   const row = e.target.closest('.item');
+  if (isRen() && row && (!a || a.dataset.act !== 'clear')) { if (!pressedLong) toggle(row.dataset.id, null); return; }
+  if (!a) return;
   if (a.dataset.act === 'toggle') toggle(row.dataset.id, a);
-  else if (a.dataset.act === 'edit') editSheet(row.dataset.id);
+  else if (a.dataset.act === 'edit') {
+    editSheet(row.dataset.id);
+  }
   else if (a.dataset.act === 'clear') {
     const L = list();
     op({ op: 'clearChecked', listId: L.id }, () => { S.items = S.items.filter(i => !(i.listId === L.id && i.checked)); });
   }
 });
+
+// Ren lista: tryck på raden = bocka av, håll inne = ändra
+let listPressT, pressedLong = false;
+$('#list').addEventListener('pointerdown', (e) => {
+  const row = e.target.closest('.item');
+  pressedLong = false;
+  if (!row || !isRen()) return;
+  listPressT = setTimeout(() => { pressedLong = true; buzz(20); editSheet(row.dataset.id); }, 550);
+});
+['pointerup', 'pointerleave', 'pointercancel', 'scroll'].forEach(ev => $('#list').addEventListener(ev, () => clearTimeout(listPressT), true));
+$('#list').addEventListener('contextmenu', (e) => { if (isRen() && e.target.closest('.item')) e.preventDefault(); });
+
+// mikrofon: tal till text (Safari/Chrome), annars tangentbordets mikrofon
+$('#micBtn').onclick = () => {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { $('#addInput').focus(); return toast('Tryck på mikrofonen på tangentbordet för att prata'); }
+  const r = new SR();
+  r.lang = 'sv-SE'; r.interimResults = false; r.maxAlternatives = 1;
+  $('#micBtn').classList.add('on');
+  r.onresult = (ev) => { const t = ev.results[0][0].transcript; if (t) { addText(t); toast('🎙️ ' + t); } };
+  r.onerror = () => toast('Jag hörde inget – försök igen');
+  r.onend = () => $('#micBtn').classList.remove('on');
+  r.start();
+};
+$('#moreBtn').onclick = () => $('#listBtn').click();
 
 // snabbval: tryck = lägg till / bocka av, håll inne = glöm
 let pressT, longPressed = false;
@@ -474,7 +509,7 @@ $('#settingsBtn').onclick = () => {
     <h3>🎨 Mitt utseende</h3>
     <p>Gäller bara den här telefonen – alla i familjen kan välja sitt eget.</p>
     <label>Stil</label>
-    <div class="pills">${opt('style', '', '🤍 Enkel och lugn')}${opt('style', 'fun', '🌈 Färgglad med effekter')}</div>
+    <div class="pills">${opt('style', 'ren', '📝 Ren lista (som Matlistan)')}${opt('style', '', '🤍 Enkel och lugn')}${opt('style', 'fun', '🌈 Färgglad med effekter')}</div>
     <label>Färg</label>
     <div class="swatches">${THEMES.map(([v, n, g]) => `<button class="sw ${(look.theme || '') === v ? 'on' : ''}" data-look="theme" data-v="${v}"><i style="background:${g}"></i>${n}</button>`).join('')}</div>
     <label>Textstorlek</label>
