@@ -494,7 +494,7 @@ document.querySelector('.tabbar').addEventListener('click', (e) => {
 });
 
 // --- recept ---
-const PANTRY = /^(salt|flingsalt|havssalt|svartpeppar|peppar|vitpeppar|vatten|kokande vatten|ljummet vatten|olja|matolja|rapsolja|is)$/i;
+const PANTRY = /^(salt|flingsalt|havssalt|svartpeppar|peppar|vitpeppar|vatten|kallt vatten|kokande vatten|ljummet vatten|olja|matolja|rapsolja|is|salt och peppar)( efter smak| till såsen| till stekning)?$/i;
 async function loadRecipes() {
   try { R = (await api('/api/recipes')).recipes; renderRecipes(); } catch (e) { if (e.message !== '401') toast('Kunde inte hämta recepten'); }
 }
@@ -528,7 +528,7 @@ function portionsShort(p) {
 }
 function recipeEmoji(r) {
   const t = normName(r.title + ' ' + (r.tags || []).join(' '));
-  return /granola|müsli/.test(t) ? '🥣' : /våffl/.test(t) ? '🧇' : /pannkak/.test(t) ? '🥞' : /frall|bulle/.test(t) ? '🥯' : /kyckling|chicken/.test(t) ? '🍗' : /fisk|lax|torsk|räk/.test(t) ? '🐟' : /pasta|spagetti|lasagn/.test(t) ? '🍝' : /soppa/.test(t) ? '🍲'
+  return /granola|müsli/.test(t) ? '🥣' : /våffl/.test(t) ? '🧇' : /pannkak/.test(t) ? '🥞' : /frall|bulle/.test(t) ? '🥯' : /kyckling|chicken/.test(t) ? '🍗' : /fisk|lax|torsk|räk/.test(t) ? '🐟' : /pasta|spagetti|lasagn|bolognese|nudlar/.test(t) ? '🍝' : /soppa/.test(t) ? '🍲'
     : /taco|burrito|tortilla/.test(t) ? '🌮' : /pizza/.test(t) ? '🍕' : /kaka|tårta|bulle|dessert|paj/.test(t) ? '🍰' : /sallad|vegetar|veg/.test(t) ? '🥗'
     : /färs|köttbull|biff|burgare/.test(t) ? '🍔' : /bröd|fralla/.test(t) ? '🍞' : /gryta|curry|wok/.test(t) ? '🥘' : '🍽️';
 }
