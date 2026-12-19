@@ -28,6 +28,7 @@ function localExec(d, [cmd, key, ...a]) {
     case 'HGET': return (d[key] || {})[a[0]] ?? null;
     case 'HSET': { d[key] = d[key] || {}; for (let i = 0; i < a.length; i += 2) d[key][a[i]] = a[i + 1]; return 1; }
     case 'HDEL': { const h = d[key] || {}; let n = 0; for (const f of a) if (f in h) { delete h[f]; n++; } return n; }
+    case 'HINCRBY': { d[key] = d[key] || {}; d[key][a[0]] = String((+d[key][a[0]] || 0) + Number(a[1])); return +d[key][a[0]]; }
     case 'DEL': delete d[key]; return 1;
     case 'ZINCRBY': { d[key] = d[key] || {}; d[key][a[1]] = (d[key][a[1]] || 0) + Number(a[0]); return d[key][a[1]]; }
     case 'ZREM': { const z = d[key] || {}; for (const m of a) delete z[m]; return 1; }

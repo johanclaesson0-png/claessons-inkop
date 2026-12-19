@@ -25,10 +25,10 @@ let look = {};
 try { look = JSON.parse(localStorage.getItem(LS.look) || '{}'); } catch {}
 function applyLook() {
   const d = document.documentElement;
-  for (const k of ['theme', 'size', 'mode', 'fx']) { if (look[k]) d.dataset[k] = look[k]; else delete d.dataset[k]; }
+  for (const k of ['style', 'theme', 'size', 'mode', 'fx']) { if (look[k]) d.dataset[k] = look[k]; else delete d.dataset[k]; }
   localStorage.setItem(LS.look, JSON.stringify(look));
 }
-const fxOn = () => look.fx !== 'off' && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+const fxOn = () => look.style === 'fun' && look.fx !== 'off' && !matchMedia('(prefers-reduced-motion: reduce)').matches;
 const fresh = new Set();
 let lastOpen = -1;
 
@@ -473,13 +473,15 @@ $('#settingsBtn').onclick = () => {
 
     <h3>🎨 Mitt utseende</h3>
     <p>Gäller bara den här telefonen – alla i familjen kan välja sitt eget.</p>
+    <label>Stil</label>
+    <div class="pills">${opt('style', '', '🤍 Enkel och lugn')}${opt('style', 'fun', '🌈 Färgglad med effekter')}</div>
     <label>Färg</label>
     <div class="swatches">${THEMES.map(([v, n, g]) => `<button class="sw ${(look.theme || '') === v ? 'on' : ''}" data-look="theme" data-v="${v}"><i style="background:${g}"></i>${n}</button>`).join('')}</div>
     <label>Textstorlek</label>
     <div class="pills">${opt('size', 's', 'Liten')}${opt('size', '', 'Normal')}${opt('size', 'l', 'Stor')}${opt('size', 'xl', 'Extra stor')}</div>
     <label>Ljust / mörkt</label>
     <div class="pills">${opt('mode', '', 'Som telefonen')}${opt('mode', 'light', '☀️ Ljust')}${opt('mode', 'dark', '🌙 Mörkt')}</div>
-    <label>Effekter (konfetti, rörlig bakgrund)</label>
+    <label>Effekter i färgglad stil (konfetti, rörlig bakgrund)</label>
     <div class="pills">${opt('fx', '', '✨ På')}${opt('fx', 'off', 'Av')}</div>
 
     <h3>👨‍👩‍👧‍👦 Dela med familjen</h3>
@@ -520,7 +522,7 @@ $('#settingsBtn').onclick = () => {
     s.querySelectorAll('[data-look]').forEach(b => b.onclick = () => {
       look[b.dataset.look] = b.dataset.v; applyLook();
       s.querySelectorAll(`[data-look="${b.dataset.look}"]`).forEach(x => x.classList.toggle('on', x === b));
-      if (b.dataset.look === 'fx' && b.dataset.v === '') celebrate(false);
+      if (b.dataset.look === 'style' || (b.dataset.look === 'fx' && b.dataset.v === '')) celebrate(false);
     });
     s.querySelector('#sClose').onclick = closeSheet;
     s.querySelector('#sSave').onclick = async () => {
@@ -538,6 +540,38 @@ $('#settingsBtn').onclick = () => {
     };
   });
 };
+
+// --- topplista: vem har lagt in mest? ---
+let boardPeriod = 'week';
+async function statsSheet() {
+  let st;
+  try { st = await api('/api/state?stats'); } catch { return toast('Kunde inte hämta topplistan'); }
+  const draw = () => {
+    const rows = st[boardPeriod] || [];
+    const max = Math.max(1, ...rows.map(r => r.added));
+    const medal = (n) => ['🥇', '🥈', '🥉'][n] || `${n + 1}.`;
+    const label = { week: 'veckan', month: 'månaden', all: 'hittills' }[boardPeriod];
+    const top = rows[0];
+    const mine = rows.find(r => r.name === me);
+    const lead = !top ? `<div class="big">🛒</div><p>Ingen har lagt in något ${boardPeriod === 'all' ? 'än' : 'denna ' + (boardPeriod === 'week' ? 'vecka' : 'månad')}.</p><p class="hint">Var först – lägg till det som håller på att ta slut!</p>`
+      : top.name === me ? `<div class="big">👑</div><p>Du leder ${label}!</p>`
+      : `<div class="big">🏆</div><p>${esc(top.name)} leder ${label}</p>${mine ? `<p class="hint">Du är ${top.added - mine.added + 1} varor från att ta ledningen 💪</p>` : '<p class="hint">Lägg till något som tagit slut för att komma med!</p>'}`;
+    return `<div class="board"><h2>Topplista</h2>
+      <div class="seg">${[['week', 'Vecka'], ['month', 'Månad'], ['all', 'Totalt']].map(([k, n]) => `<button class="${k === boardPeriod ? 'on' : ''}" data-per="${k}">${n}</button>`).join('')}</div>
+      <div class="lead">${lead}</div>
+      ${rows.map((r, n) => `<div class="prow ${r.name === me ? 'me' : ''}"><span class="medal">${medal(n)}</span>
+        <div class="pb"><div class="pn">${esc(r.name)}</div><div class="bar"><i style="width:${Math.round(r.added / max * 100)}%"></i></div>
+        <div class="ps">${r.added} tillagda · ${r.checked} handlade</div></div><span class="pc">${r.added}</span></div>`).join('')}
+      <p class="hint">Räknar varor som läggs till (i appen, via Siri eller AI) och varor som bockas av.</p>
+      <div class="row"><button class="btn primary" id="bOk">Stäng</button></div></div>`;
+  };
+  const bind = (sh) => {
+    sh.querySelectorAll('[data-per]').forEach(b => b.onclick = () => { boardPeriod = b.dataset.per; openSheet(draw(), bind); });
+    sh.querySelector('#bOk').onclick = closeSheet;
+  };
+  openSheet(draw(), bind);
+}
+$('#statsBtn').onclick = statsSheet;
 
 // --- start ---
 function showKeyScreen(msg) {

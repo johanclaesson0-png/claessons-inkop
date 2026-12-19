@@ -241,3 +241,93 @@ input, textarea, select { font: inherit; color: inherit; }
 .party { text-align: center; padding: 22px 10px 6px; }
 .party .big { font-size: 3.4rem; display: inline-block; animation: bob 2s ease-in-out infinite; }
 .party h3 { font-size: 1.4rem; font-weight: 900; margin: 4px 0 0; background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+
+/* =========================================================
+   ENKEL STIL (standard): lugn, vit, få färger och inga effekter.
+   Den färgglada stilen väljs per telefon med data-style="fun".
+   ========================================================= */
+:root:not([data-style=fun]) {
+  --violet: #2e9e7e; --chipOn: #8a80c9;
+  --bg: #ffffff; --text: #1d1d1f; --muted: #8a8a8e; --line: #ececee;
+  --glass: #ffffff; --glass2: #ffffff; --glassBorder: transparent; --field: #f1f3f2;
+  --shadow: none; --shadowBig: 0 -1px 0 #ececee; --price: #d4570f;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-style=fun]):not([data-mode=light]) { --bg: #121214; --text: #f2f2f4; --muted: #8e8e93; --line: #26262a; --glass: #121214; --glass2: #1c1c1f; --field: #232327; --shadowBig: 0 -1px 0 #26262a; --price: #ff9f5a; --violet: #4cc49c; --chipOn: #8f86d6; }
+}
+:root[data-mode=dark]:not([data-style=fun]) { --bg: #121214; --text: #f2f2f4; --muted: #8e8e93; --line: #26262a; --glass: #121214; --glass2: #1c1c1f; --field: #232327; --shadowBig: 0 -1px 0 #26262a; --price: #ff9f5a; --violet: #4cc49c; --chipOn: #8f86d6; }
+:root[data-theme=hav]:not([data-style=fun]) { --violet: #1f7ae0; }
+:root[data-theme=skog]:not([data-style=fun]) { --violet: #2e9e7e; }
+:root[data-theme=sol]:not([data-style=fun]) { --violet: #e0533d; }
+:root[data-theme=lugn]:not([data-style=fun]) { --violet: #5b6478; --chipOn: #6b7280; }
+
+:root:not([data-style=fun]) .aurora { display: none; }
+:root:not([data-style=fun]) * { animation: none !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+:root:not([data-style=fun]) .top { background: var(--bg); padding-bottom: 4px; }
+:root:not([data-style=fun]) .title { font-weight: 700; letter-spacing: -.3px; }
+:root:not([data-style=fun]) .title span { background: none; color: var(--violet); }
+:root:not([data-style=fun]) .glassbtn { background: transparent; border: 0; box-shadow: none; }
+:root:not([data-style=fun]) .prog { height: 2px; }
+:root:not([data-style=fun]) .prog i { background: var(--violet); }
+:root:not([data-style=fun]) .stat .hot { color: var(--muted); font-weight: 700; }
+:root:not([data-style=fun]) .chip { background: transparent; border: 0; padding: 7px 12px; font-weight: 500; font-size: 1rem; }
+:root:not([data-style=fun]) .chip.on { background: var(--chipOn); color: #fff; }
+:root:not([data-style=fun]) .chip .tag { display: none; }
+:root:not([data-style=fun]) .cat { margin-top: 18px; padding: 0 6px; border-radius: 0; background: transparent; border: 0; overflow: visible; }
+:root:not([data-style=fun]) .cat::before { display: none; }
+:root:not([data-style=fun]) .cat h2 { font-weight: 700; color: var(--muted); }
+:root:not([data-style=fun]) .cat h2 .ico { background: none; width: auto; height: auto; font-size: .85rem; }
+:root:not([data-style=fun]) .item { min-height: 3.4rem; }
+:root:not([data-style=fun]) .item .name { font-weight: 500; font-size: 1.12rem; }
+:root:not([data-style=fun]) .check { border: 2px solid #c7c7cc; }
+:root:not([data-style=fun]) .item.done .check { background: var(--violet); }
+:root:not([data-style=fun]) .item.done .name { text-decoration-color: var(--muted); text-decoration-thickness: 1px; }
+:root:not([data-style=fun]) .item .qty { background: var(--field); color: var(--text); font-weight: 700; }
+:root:not([data-style=fun]) .deal { background: transparent; color: var(--price); padding: 2px 0; }
+:root:not([data-style=fun]) .deal b { font-weight: 700; }
+:root:not([data-style=fun]) .deal small { color: var(--muted); opacity: 1; font-weight: 500; }
+:root:not([data-style=fun]) .linkbtn { background: transparent; }
+:root:not([data-style=fun]) .offers { margin-top: 34px; border-top: 8px solid var(--field); padding-top: 18px; }
+:root:not([data-style=fun]) .offhead h2 { font-weight: 700; font-size: 1.15rem; }
+:root:not([data-style=fun]) .offhead h2 span { background: none; color: var(--text); }
+:root:not([data-style=fun]) .seg { background: var(--field); }
+:root:not([data-style=fun]) .seg button.on { box-shadow: none; background: var(--bg); }
+:root:not([data-style=fun]) .stab { background: var(--field); border: 0; font-weight: 600; }
+:root:not([data-style=fun]) .stab.on { box-shadow: none; }
+:root:not([data-style=fun]) .oblock { border-radius: 0; background: transparent; border: 0; }
+:root:not([data-style=fun]) .ohead { padding-left: 4px; }
+:root:not([data-style=fun]) .orow { padding-left: 4px; }
+:root:not([data-style=fun]) .orow.star { background: none; }
+:root:not([data-style=fun]) .orow .ot { font-weight: 500; }
+:root:not([data-style=fun]) .orow .os .why { color: var(--muted); font-weight: 500; }
+:root:not([data-style=fun]) .oadd { background: transparent; color: var(--violet); border: 2px solid var(--violet); font-size: 1.1rem; }
+:root:not([data-style=fun]) .dock { background: var(--bg); box-shadow: 0 -1px 0 var(--line); }
+:root:not([data-style=fun]) .addbar { background: transparent; border: 0; box-shadow: none; padding: 0; }
+:root:not([data-style=fun]) .addbar input { background: var(--field); border-radius: 12px; padding: 0 14px; font-weight: 400; }
+:root:not([data-style=fun]) .addbtn { background: var(--violet); border-radius: 12px; }
+:root:not([data-style=fun]) .suggest { box-shadow: 0 8px 30px -10px rgba(0,0,0,.25); border: 1px solid var(--line); }
+:root:not([data-style=fun]) .toast.hot { background: var(--text); color: var(--bg); }
+:root:not([data-style=fun]) .btn.primary, :root:not([data-style=fun]) .pill.on { background: var(--violet); }
+:root:not([data-style=fun]) .sheet { background: var(--glass2); }
+:root:not([data-style=fun]) .sheet input[type=text], :root:not([data-style=fun]) .sheet textarea, :root:not([data-style=fun]) .sheet select { background: var(--field); border-color: transparent; }
+:root:not([data-style=fun]) .party h3, :root:not([data-style=fun]) .who h1 { background: none; color: var(--violet); }
+:root:not([data-style=fun]) .board .bar i { background: var(--violet); }
+:root:not([data-style=fun]) .board .me { background: var(--field); }
+
+/* --- topplista --- */
+.board .lead { text-align: center; margin: 4px 0 14px; }
+.board .lead .big { font-size: 3rem; }
+.board .lead p { margin: 2px 0 0; color: var(--text); font-weight: 700; font-size: 1rem; }
+.board .prow { display: flex; align-items: center; gap: 12px; padding: 10px 8px; border-radius: 14px; }
+.board .prow + .prow { margin-top: 4px; }
+.board .medal { width: 2rem; text-align: center; font-size: 1.4rem; flex: none; }
+.board .pb { flex: 1; min-width: 0; }
+.board .pn { font-weight: 750; font-size: 1.05rem; }
+.board .bar { height: 8px; border-radius: 8px; background: var(--line); margin-top: 5px; overflow: hidden; }
+.board .bar i { display: block; height: 100%; border-radius: 8px; background: var(--grad); }
+.board .ps { font-size: .75rem; color: var(--muted); margin-top: 4px; }
+.board .pc { font-size: 1.5rem; font-weight: 850; flex: none; min-width: 2.2rem; text-align: right; }
+.board .me { background: color-mix(in srgb, var(--violet) 10%, transparent); }
+.board .seg { margin: 0 auto 14px; width: max-content; }
+:root:not([data-style=fun]) .stab.on { background: var(--b1); color: #fff; }
+:root:not([data-style=fun]) .stab.all.on { background: var(--text); color: var(--bg); }

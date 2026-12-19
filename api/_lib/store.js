@@ -6,8 +6,35 @@ import { parseItem, splitItems, normName, CATEGORIES, capitalize, categorize } f
 const P = 'ci:';
 const K = {
   ver: P + 'ver', lists: P + 'lists', items: P + 'items', freq: P + 'freq',
-  offers: P + 'offers', prefs: P + 'prefs', people: P + 'people', stores: P + 'stores',
+  offers: P + 'offers', prefs: P + 'prefs', people: P + 'people', stores: P + 'stores', stats: P + 'stats',
 };
+
+// --- topplista: räknar per person och vecka/månad/totalt ---
+function periods(t = Date.now()) {
+  const d = new Date(t + 3600e3); // ungefär svensk tid
+  const y = d.getUTCFullYear(), m = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const x = new Date(Date.UTC(y, d.getUTCMonth(), d.getUTCDate()));
+  const day = x.getUTCDay() || 7; x.setUTCDate(x.getUTCDate() + 4 - day);
+  const wy = x.getUTCFullYear(), w = Math.ceil(((x - Date.UTC(wy, 0, 1)) / 864e5 + 1) / 7);
+  return { w: `w${wy}-${String(w).padStart(2, '0')}`, m: `m${y}-${m}`, a: 'all' };
+}
+function statCmds(kind, who, n = 1) {
+  if (!who || who === 'Någon') return [];
+  return Object.values(periods()).map(p => ['HINCRBY', K.stats, `${kind}|${p}|${who}`, n]);
+}
+export async function getStats() {
+  const [raw] = await pipe([['HGETALL', K.stats]]);
+  const P = periods(), out = { week: {}, month: {}, all: {} };
+  for (const [k, v] of Object.entries(hashToObj(raw))) {
+    const [kind, p, who] = k.split('|');
+    const bucket = p === P.w ? 'week' : p === P.m ? 'month' : p === 'all' ? 'all' : null;
+    if (!bucket || !who) continue;
+    const r = out[bucket][who] = out[bucket][who] || { name: who, added: 0, checked: 0 };
+    r[kind === 'add' ? 'added' : 'checked'] += Number(v) || 0;
+  }
+  for (const b of Object.keys(out)) out[b] = Object.values(out[b]).filter(r => r.added > 0 || r.checked > 0).sort((a, c) => (c.added - a.added) || (c.checked - a.checked));
+  return out;
+}
 const CHECKED_TTL = 36 * 3600 * 1000; // avbockade varor syns i 36 timmar
 
 // Butiker nära Sankt Johannesgatan 6, Malmö (ordning = visningsordning)
@@ -102,6 +129,7 @@ export async function addText({ text, items: arr, listId, list, by, cat }) {
     added.push(it);
   }
   if (who !== 'Någon' && !/^(claude|chatgpt|siri|ai)$/i.test(who)) cmds.push(['HSET', K.people, who, now]);
+  if (added.length) cmds.push(...statCmds('add', who, added.length));
   if (cmds.length) { cmds.push(bump()); await pipe(cmds); }
   return { list: L, added, existed };
 }
@@ -115,8 +143,12 @@ async function putItem(it) { await pipe([['HSET', K.items, it.id, JSON.stringify
 export async function setChecked(itemId, checked, by) {
   const it = await getItem(itemId);
   if (!it) return null;
+  const wasBy = it.checked && it.checked.by;
+  if (!checked && !it.checked) return it;
+  if (checked && it.checked) return it;
   it.checked = checked ? { at: Date.now(), by: by || '' } : null;
-  await putItem(it);
+  const who = capitalize(String(checked ? by || '' : wasBy || '').trim()).slice(0, 30);
+  await pipe([['HSET', K.items, it.id, JSON.stringify(it)], bump(), ...statCmds('chk', who, checked ? 1 : -1)]);
   return it;
 }
 
