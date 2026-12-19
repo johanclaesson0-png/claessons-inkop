@@ -595,7 +595,39 @@ function openSheet(html, bind) {
   $('#sheetBg').onclick = closeSheet;
   bind && bind($('#sheet'));
 }
-function closeSheet() { $('#sheet').hidden = true; $('#sheetBg').hidden = true; }
+function closeSheet() { const sh = $('#sheet'); sh.hidden = true; $('#sheetBg').hidden = true; sh.style.transform = ''; sh.style.transition = ''; $('#sheetBg').style.opacity = ''; }
+
+// dra fliken neråt för att stänga den (fungerar när fliken är uppscrollad till toppen)
+(() => {
+  const sh = $('#sheet'), bg = $('#sheetBg');
+  let y0 = null, t0 = 0, dy = 0, drag = false;
+  sh.addEventListener('touchstart', (e) => {
+    const ta = e.target.closest('textarea, select, .rtags, .stabs, .pills');
+    if (e.touches.length !== 1 || (ta && !e.target.closest('.grab'))) { y0 = null; return; }
+    y0 = sh.scrollTop <= 0 || e.target.closest('.grab') ? e.touches[0].clientY : null;
+    t0 = Date.now(); dy = 0; drag = false;
+  }, { passive: true });
+  sh.addEventListener('touchmove', (e) => {
+    if (y0 == null) return;
+    dy = e.touches[0].clientY - y0;
+    if (!drag && (dy < 6 || sh.scrollTop > 0)) { if (dy < 0) y0 = null; return; }
+    drag = true;
+    e.preventDefault();
+    sh.style.transition = 'none';
+    sh.style.transform = `translateY(${Math.max(0, dy)}px)`;
+    bg.style.opacity = String(Math.max(0.2, 1 - dy / 500));
+  }, { passive: false });
+  sh.addEventListener('touchend', () => {
+    if (y0 == null || !drag) { y0 = null; return; }
+    const fast = dy / Math.max(1, Date.now() - t0) > 0.6;
+    y0 = null; drag = false;
+    sh.style.transition = 'transform .22s ease-out';
+    if (dy > 110 || (fast && dy > 40)) {
+      sh.style.transform = 'translateY(100%)'; bg.style.opacity = '0';
+      setTimeout(closeSheet, 200);
+    } else { sh.style.transform = ''; bg.style.opacity = ''; }
+  });
+})();
 
 function dealSheet(id) {
   const it = S.items.find(i => i.id === id);

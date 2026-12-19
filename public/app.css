@@ -442,3 +442,7 @@ input, textarea, select { font: inherit; color: inherit; }
 .shopbtn .x { flex: none; color: var(--violet); font-weight: 800; }
 :root:not([data-page=lista]) .shopbtn { display: none; }
 :root[data-style=ren] .shopbtn { width: auto; margin: 0; border-radius: 0; border: 0; padding: 4px 24px 12px; background: var(--bg); }
+/* större greppyta överst i flikarna, så att det är lätt att dra ner dem */
+.sheet .grab { position: relative; }
+.sheet .grab::after { content: ""; position: absolute; left: -60px; right: -60px; top: -14px; bottom: -14px; }
+.sheet { overscroll-behavior: contain; }
