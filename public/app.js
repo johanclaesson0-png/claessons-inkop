@@ -514,7 +514,7 @@ function renderRecipes() {
       <p>Lägg till ett eget recept med <b>＋ Nytt</b>, eller flytta över era recept från Matlistan (se ⚙️ → Recept från Matlistan).</p></div>`;
   } else if (!arr.length) h += `<div class="empty"><p>Inget recept matchar ”${esc(recQ)}”.</p></div>`;
   h += `<div class="rgrid">${arr.map(r => `<button class="rcard" data-rid="${esc(r.id)}">
-      ${r.image ? `<img src="${esc(r.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<span class="remoji">${recipeEmoji(r)}</span>`}
+      ${r.image ? `<img src="${esc(imgSrc(r.image))}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<span class="remoji">${recipeEmoji(r)}</span>`}
       <span class="rt">${esc(r.title)}</span>
       <span class="rm">${[r.time, portionsShort(r.portions), r.ingredients.length + ' ingr'].filter(Boolean).map(esc).join(' · ')}</span></button>`).join('')}</div>`;
   const had = document.activeElement && document.activeElement.id === 'rSearch';
@@ -559,6 +559,34 @@ async function commonsSearch(q, n = 16) {
   }).filter(x => x.img && /jpeg|png|webp/.test(x.mime || '') && x.w >= 500 && x.w / x.h > 0.7 && x.w / x.h < 2.2);
 }
 const photoQuery = (r) => r.imageQuery || r.title;
+const imgSrc = (u) => String(u || '').startsWith('/api/photo') ? u + '&key=' + encodeURIComponent(KEY) : u;
+// krymp bilden i telefonen innan den skickas (max ~1100 px, JPEG)
+function shrinkImage(file) {
+  return new Promise((ok, fail) => {
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      const max = 1100, k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      let q = 0.82, d = c.toDataURL('image/jpeg', q);
+      while (d.length > 600000 && q > 0.4) { q -= 0.12; d = c.toDataURL('image/jpeg', q); }
+      ok(d);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); fail(new Error('Kunde inte läsa bilden')); };
+    img.src = url;
+  });
+}
+async function uploadPhoto(r, file) {
+  if (!file) return;
+  toast('📷 Sparar bilden…');
+  try {
+    const data = await shrinkImage(file);
+    R = (await api('/api/photo', { id: r.id, data })).recipes;
+    renderRecipes(); toast('📷 Bilden är sparad'); recipeSheet(r.id);
+  } catch (e) { toast(e.message === '401' ? '' : 'Kunde inte spara bilden – försök igen'); }
+}
 async function setPhoto(r, p) {
   return recipeOp({ op: 'save', recipe: { id: r.id, title: r.title, image: p ? p.img : '', imageCredit: p ? p.credit : '', imagePage: p ? p.page : '' }, by: me });
 }
@@ -582,7 +610,10 @@ async function autoPhotos() {
 }
 function photoPicker(r) {
   openSheet(`<h2>📷 Bild till ${esc(r.title)}</h2>
-    <p class="hint">Exempelbilder med fri licens från Wikimedia Commons. Tryck på den som passar bäst.</p>
+    <div class="row upl"><label class="btn primary">📸 Ta foto<input type="file" accept="image/*" capture="environment" id="pCam" hidden></label>
+      <label class="btn">🖼️ Välj bild<input type="file" accept="image/*" id="pLib" hidden></label></div>
+    <h3>Eller välj en exempelbild</h3>
+    <p class="hint">Bilder med fri licens från Wikimedia Commons. Tryck på den som passar bäst.</p>
     <form id="pF" class="rhead"><input id="pQ" type="search" value="${esc(photoQuery(r))}" placeholder="Sök bild (gärna på engelska)"><button class="btn primary">Sök</button></form>
     <div id="pG" class="pgrid"><p class="hint">Söker…</p></div>
     <div class="row">${r.image ? '<button class="btn" id="pNone">Ingen bild</button>' : ''}<button class="btn" id="pBack">Tillbaka</button></div>`, (s) => {
@@ -595,6 +626,7 @@ function photoPicker(r) {
         : '<p class="hint">Inga bilder hittades. Prova ett annat ord, t.ex. på engelska.</p>';
     };
     s.querySelector('#pF').onsubmit = (e) => { e.preventDefault(); run(); };
+    for (const id of ['#pCam', '#pLib']) s.querySelector(id).onchange = (e) => { const f = e.target.files && e.target.files[0]; if (f) { closeSheet(); uploadPhoto(r, f); } };
     s.querySelector('#pG').onclick = async (e) => {
       const b = e.target.closest('[data-p]'); if (!b) return;
       const p = found[b.dataset.p]; const q = s.querySelector('#pQ').value.trim();
@@ -611,7 +643,7 @@ function photoPicker(r) {
 function recipeSheet(rid) {
   const r = R.find(x => x.id === rid); if (!r) return;
   const steps = String(r.steps || '').split(/\n+/).map(x => x.trim()).filter(Boolean);
-  openSheet(`${r.image ? `<img class="rimg" src="${esc(r.image)}" alt="" referrerpolicy="no-referrer">${r.imageCredit ? `<div class="credit">Exempelbild: ${r.imagePage ? `<a href="${esc(r.imagePage)}" target="_blank" rel="noopener noreferrer">${esc(r.imageCredit)}</a>` : esc(r.imageCredit)}</div>` : ''}` : ''}
+  openSheet(`${r.image ? `<img class="rimg" src="${esc(imgSrc(r.image))}" alt="" referrerpolicy="no-referrer">${r.imageCredit ? `<div class="credit">Exempelbild: ${r.imagePage ? `<a href="${esc(r.imagePage)}" target="_blank" rel="noopener noreferrer">${esc(r.imageCredit)}</a>` : esc(r.imageCredit)}</div>` : ''}` : ''}
     <h2>${esc(r.title)}</h2>
     <p class="hint">${[r.portions && esc(/^[\d\s–-]+$/.test(r.portions) ? r.portions + ' portioner' : r.portions), r.time && esc(r.time), (r.tags || []).map(esc).join(', ')].filter(Boolean).join(' · ')}${r.url ? ` · <a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">Originalet ↗</a>` : ''}</p>
     ${r.ingredients.length ? `<h3>Ingredienser</h3><p class="hint">Bocka ur det ni redan har hemma.</p>
@@ -657,7 +689,11 @@ function recipeEdit(r) {
       const recipe = { id: r.id, title: v('#fT'), portions: v('#fP'), time: v('#fTi'), ingredients: v('#fI').split('\n'), steps: v('#fS'),
         tags: v('#fG').split(',').map(x => x.trim()).filter(Boolean), url: v('#fU'), note: v('#fN') };
       closeSheet();
-      if (await recipeOp({ op: 'save', recipe, by: me })) toast('📖 Receptet är sparat');
+      if (await recipeOp({ op: 'save', recipe, by: me })) {
+        toast('📖 Receptet är sparat');
+        const saved = R.find(x => x.id === r.id) || R.find(x => normName(x.title) === normName(recipe.title));
+        if (saved) recipeSheet(saved.id);
+      }
     };
   });
 }

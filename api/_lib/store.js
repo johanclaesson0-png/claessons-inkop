@@ -11,6 +11,7 @@ const K = {
   catmap: P + 'catmap', // familjens egna kopplingar vara -> kategori (vinner alltid)
   catai: P + 'catai',   // svar från AI-reserven, sparas så att samma vara inte frågas igen
   recipes: P + 'recipes', // receptsamlingen: id -> recept (JSON)
+  photos: P + 'photos',   // egna foton: recept-id -> JPEG (base64)
   trips: P + 'trips',     // butikssortering: butik-id -> senaste handlingsrundorna (ordningen varor bockades av)
 };
 
@@ -389,12 +390,34 @@ export async function saveRecipes(arr, by) {
     rec.updated = Date.now();
     if (!old) all.push(rec);
     cmds.push(['HSET', K.recipes, rec.id, JSON.stringify(rec)]);
+    // eget foto ersatt av annan bild (eller ingen) -> ta bort det sparade fotot
+    if (old && old.image && old.image.startsWith('/api/photo') && !rec.image.startsWith('/api/photo')) cmds.push(['HDEL', K.photos, rec.id]);
     saved.push({ ...rec, isNew: !old });
   }
   if (cmds.length) await pipe(cmds);
   return saved;
 }
-export async function removeRecipe(rid) { await pipe([['HDEL', K.recipes, rid]]); }
+export async function removeRecipe(rid) { await pipe([['HDEL', K.recipes, rid], ['HDEL', K.photos, rid]]); }
+
+// --- egna foton (tagna med kameran eller valda från telefonen) ---
+export async function savePhoto(rid, dataUrl) {
+  const m = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(String(dataUrl || ''));
+  if (!m) throw new Error('Ogiltig bild');
+  if (m[2].length > 900000) throw new Error('Bilden är för stor');
+  const all = await listRecipes();
+  const r = all.find(x => x.id === rid);
+  if (!r) throw new Error('Receptet finns inte');
+  const v = Date.now().toString(36);
+  const rec = { ...r, image: `/api/photo?id=${encodeURIComponent(rid)}&v=${v}`, imageCredit: '', imagePage: '', updated: Date.now() };
+  await pipe([['HSET', K.photos, rid, m[1] + ':' + m[2]], ['HSET', K.recipes, rid, JSON.stringify(rec)]]);
+  return rec;
+}
+export async function getPhoto(rid) {
+  const [v] = await pipe([['HGET', K.photos, rid]]);
+  if (!v) return null;
+  const i = v.indexOf(':');
+  return { type: 'image/' + v.slice(0, i), data: Buffer.from(v.slice(i + 1), 'base64') };
+}
 export async function findRecipe(q) {
   const all = await listRecipes();
   const n = normName(q || '');
