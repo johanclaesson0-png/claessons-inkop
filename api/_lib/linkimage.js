@@ -24,27 +24,62 @@ function metaContent(html, names) {
   return '';
 }
 
-function ldImage(html) {
-  const pick = (img) => {
-    if (!img) return '';
-    if (typeof img === 'string') return img;
-    if (Array.isArray(img)) return pick(img[img.length - 1]) || pick(img[0]);
-    return img.url || img.contentUrl || '';
-  };
+const pickImg = (img) => {
+  if (!img) return '';
+  if (typeof img === 'string') return img;
+  if (Array.isArray(img)) return pickImg(img[img.length - 1]) || pickImg(img[0]);
+  return img.url || img.contentUrl || '';
+};
+function ldRecipe(html) {
   const find = (o) => {
-    if (!o || typeof o !== 'object') return '';
-    if (Array.isArray(o)) { for (const x of o) { const r = find(x); if (r) return r; } return ''; }
+    if (!o || typeof o !== 'object') return null;
+    if (Array.isArray(o)) { for (const x of o) { const r = find(x); if (r) return r; } return null; }
     const t = [].concat(o['@type'] || []).map(String);
-    if (t.includes('Recipe') && o.image) return pick(o.image);
-    return find(o['@graph']) || '';
+    if (t.includes('Recipe')) return o;
+    return find(o['@graph']) || find(o.mainEntity) || null;
   };
   for (const m of html.matchAll(/<script[^>]*application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)) {
     try { const r = find(JSON.parse(m[1].trim())); if (r) return r; } catch { /* trasig json */ }
   }
-  return '';
+  return null;
+}
+// text från HTML/JSON: ta bort taggar och avkoda entiteter
+const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ndash: '–', mdash: '—', hellip: '…', frac12: '½', frac14: '¼', frac34: '¾', deg: '°', aring: 'å', auml: 'ä', ouml: 'ö', Aring: 'Å', Auml: 'Ä', Ouml: 'Ö', eacute: 'é' };
+const txt = (v) => String(v ?? '').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, ' ')
+  .replace(/&(#x[\da-f]+|#\d+|[a-z]+\d*);/gi, (m, e) => e[0] === '#' ? String.fromCodePoint(e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : +e.slice(1)) : (ENT[e] ?? m))
+  .replace(/[ \t\u00a0]+/g, ' ').replace(/ *\n */g, '\n').trim();
+function steps(v) {
+  const out = [];
+  const walk = (x) => {
+    if (!x) return;
+    if (typeof x === 'string') { for (const l of txt(x).split(/\n+/)) if (l.trim()) out.push(l.trim()); return; }
+    if (Array.isArray(x)) return x.forEach(walk);
+    if (x.itemListElement) { if (x.name && [].concat(x['@type']).includes('HowToSection')) out.push(txt(x.name) + ':'); return walk(x.itemListElement); }
+    walk(x.text || x.name || '');
+  };
+  walk(v);
+  return out.slice(0, 60);
+}
+function isoTime(v) {
+  const m = /^P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?/i.exec(String(v || ''));
+  if (!m) return '';
+  const min = (+m[1] || 0) * 1440 + (+m[2] || 0) * 60 + (+m[3] || 0);
+  if (!min) return '';
+  return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ' ' + (min % 60) + ' min' : ''}`;
+}
+function portions(v) {
+  const a = [].concat(v || []).map(txt).filter(Boolean);
+  const s = a.find(x => /\D/.test(x)) || a[0] || '';
+  return s.replace(/\s*(portioner|portion|servings?|pers(oner)?|st)\.?$/i, '').trim().slice(0, 40);
 }
 
 export async function fetchLinkImage(link) {
+  const r = await fetchLinkRecipe(link);
+  return r && r.image ? { image: r.image, credit: r.credit, page: r.page } : null;
+}
+
+// Läser receptet på en länk: bild, namn, portioner, tid, ingredienser och instruktioner.
+export async function fetchLinkRecipe(link) {
   let url = safeUrl(link);
   if (!url) return null;
   const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 6000);
@@ -61,11 +96,19 @@ export async function fetchLinkImage(link) {
     // läs högst ~1,5 MB
     const reader = res.body.getReader(); let html = '', size = 0; const dec = new TextDecoder();
     for (;;) { const { done, value } = await reader.read(); if (done) break; size += value.length; html += dec.decode(value, { stream: true }); if (size > 1500000) { ctl.abort(); break; } }
-    const raw = ldImage(html) || metaContent(html, ['og:image', 'og:image:url', 'og:image:secure_url', 'twitter:image', 'twitter:image:src', 'image'])
+    const rec = ldRecipe(html) || {};
+    const raw = pickImg(rec.image) || metaContent(html, ['og:image', 'og:image:url', 'og:image:secure_url', 'twitter:image', 'twitter:image:src', 'image'])
       || ((/<link[^>]+rel=["']?image_src["']?[^>]*href=["']([^"']+)/i.exec(html) || [])[1] || '');
     const img = raw && safeUrl(decode(raw), url);
-    if (!img) return null;
-    if (img.protocol === 'http:') img.protocol = 'https:';
-    return { image: img.href.slice(0, 600), credit: url.hostname.replace(/^www\./, ''), page: url.href.slice(0, 600) };
+    if (img && img.protocol === 'http:') img.protocol = 'https:';
+    const out = {
+      image: img ? img.href.slice(0, 600) : '', credit: url.hostname.replace(/^www\./, ''), page: url.href.slice(0, 600),
+      title: txt(rec.name || metaContent(html, ['og:title'])).slice(0, 160),
+      portions: portions(rec.recipeYield),
+      time: isoTime(rec.totalTime) || isoTime(rec.cookTime),
+      ingredients: [].concat(rec.recipeIngredient || rec.ingredients || []).map(x => txt(x).replace(/(\d)\.(\d)/g, '$1,$2')).filter(Boolean).slice(0, 120),
+      steps: steps(rec.recipeInstructions),
+    };
+    return out.image || out.ingredients.length || out.steps.length ? out : null;
   } catch { return null; } finally { clearTimeout(timer); }
 }

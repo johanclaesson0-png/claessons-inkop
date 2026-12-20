@@ -684,7 +684,8 @@ function recipeEdit(r) {
   r = r || { title: '', portions: '', ingredients: [], steps: '', url: '', tags: [], time: '', note: '' };
   openSheet(`<h2>${r.id ? 'Ändra recept' : 'Nytt recept'}</h2>
     <label>Namn</label><input type="text" id="fT" value="${esc(r.title)}" placeholder="t.ex. Pannbiff med lök">
-    <label>Länk till originalet (valfritt – bilden hämtas därifrån)</label><input type="url" id="fU" value="${esc(r.url)}" placeholder="https://…">
+    <label>Länk till receptet (valfritt – ingredienser, instruktioner och bild hämtas därifrån)</label><input type="url" id="fU" value="${esc(r.url)}" placeholder="https://…">
+    <button type="button" class="btn wide" id="fGet" ${r.url ? '' : 'hidden'}>🔗 Hämta från länken</button>
     <label>Bild</label>
     <div id="fImg" class="fimg"></div>
     <div class="row upl"><label class="btn">📸 Ta foto<input type="file" accept="image/*" capture="environment" id="fCam" hidden></label>
@@ -709,20 +710,34 @@ function recipeEdit(r) {
       if (preview) URL.revokeObjectURL(preview);
       pick = { file: f }; preview = URL.createObjectURL(f); show(preview, 'Ditt foto');
     };
-    const fromLink = async () => {
+    // hämta receptet från länken; fyll bara i tomma fält (force = knappen: fråga innan något skrivs över)
+    const fromLink = async (force) => {
       const u = s.querySelector('#fU').value.trim();
-      if (!/^https?:\/\/\S+\.\S+/i.test(u) || u === lastUrl) return;
+      s.querySelector('#fGet').hidden = !u;
+      if (!/^https?:\/\/\S+\.\S+/i.test(u) || (u === lastUrl && force !== true)) return;
       lastUrl = u;
-      if (pick && pick.file) return; // eget foto vinner
-      box.innerHTML = '<p class="hint">🔗 Letar efter bild på länken…</p>';
+      const before = box.innerHTML;
+      if (!(pick && pick.file)) box.innerHTML = '<p class="hint">🔗 Hämtar receptet från länken…</p>';
       let p = null;
-      try { p = (await api('/api/recipes', { op: 'linkImage', url: u })).photo; } catch { /* ingen bild */ }
-      if (pick && pick.file) return;
-      if (p) { pick = p; show(p.image, 'Bild från ' + p.credit); }
-      else { show(pick && pick.image ? pick.image : (pick === undefined && r.image ? imgSrc(r.image) : ''), 'Nuvarande bild'); if (!box.innerHTML) box.innerHTML = '<p class="hint">Hittade ingen bild på länken – ta ett foto eller välj en bild.</p>'; }
+      try { p = (await api('/api/recipes', { op: 'linkRecipe', url: u })).recipe; } catch { /* inget */ }
+      if (!p) { box.innerHTML = before; return toast('Hittade inget recept på länken'); }
+      const f = (id) => s.querySelector(id);
+      const fill = { '#fT': p.title, '#fP': p.portions, '#fTi': p.time, '#fI': p.ingredients.join('\n'), '#fS': p.steps.join('\n') };
+      const busy = Object.entries(fill).filter(([id, v]) => v && f(id).value.trim() && f(id).value.trim() !== v && id !== '#fT');
+      const over = force === true && busy.length && confirm('Ersätta det som redan står med receptet från länken?');
+      const got = [];
+      for (const [id, v] of Object.entries(fill)) {
+        if (!v || (f(id).value.trim() && !(over && id !== '#fT'))) continue;
+        f(id).value = v; if (id === '#fI') got.push('ingredienser'); if (id === '#fS') got.push('instruktioner');
+      }
+      if (p.image && !(pick && pick.file)) { pick = p; show(p.image, 'Bild från ' + p.credit); got.push('bild'); }
+      else box.innerHTML = before;
+      toast(got.length ? `🔗 Hämtade ${got.join(', ').replace(/, ([^,]*)$/, ' och $1')} från ${p.credit}` : 'Inget nytt att hämta från länken');
     };
-    s.querySelector('#fU').addEventListener('change', fromLink);
-    s.querySelector('#fU').addEventListener('blur', fromLink);
+    s.querySelector('#fGet').onclick = () => fromLink(true);
+    s.querySelector('#fU').addEventListener('input', () => { s.querySelector('#fGet').hidden = !s.querySelector('#fU').value.trim(); });
+    s.querySelector('#fU').addEventListener('change', () => fromLink());
+    s.querySelector('#fU').addEventListener('blur', () => fromLink());
     s.querySelector('#fC').onclick = closeSheet;
     s.querySelector('#fOk').onclick = async () => {
       const v = (id) => s.querySelector(id).value.trim();

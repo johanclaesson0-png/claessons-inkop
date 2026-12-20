@@ -1,4 +1,4 @@
-import { fetchLinkImage } from './linkimage.js';
+import { fetchLinkRecipe } from './linkimage.js';
 // Affärslogik: listor, varor, erbjudanden, preferenser.
 import crypto from 'node:crypto';
 import { pipe, hashToObj } from './db.js';
@@ -389,10 +389,17 @@ export async function saveRecipes(arr, by) {
     const old = (r.id && all.find(x => x.id === r.id)) || (r.srcId && all.find(x => x.srcId && x.srcId === String(r.srcId))) || all.find(x => normName(x.title) === t);
     const rec = cleanRecipe(r, old || { id: id(), added: Date.now(), by: who });
     rec.updated = Date.now();
-    // ny länk och ingen bild vald -> hämta bilden från länken
-    if (r.image === undefined && rec.url && !rec.image && (!old || old.url !== rec.url)) {
-      const li = await fetchLinkImage(rec.url);
-      if (li) Object.assign(rec, { image: li.image, imageCredit: li.credit, imagePage: li.page });
+    // ny länk -> fyll i det som saknas (bild, ingredienser, instruktioner …) från länken
+    const wantImg = r.image === undefined && !rec.image;
+    if (rec.url && (!old || old.url !== rec.url) && (wantImg || !rec.ingredients.length || !rec.steps)) {
+      const li = await fetchLinkRecipe(rec.url);
+      if (li) {
+        if (wantImg && li.image) Object.assign(rec, { image: li.image, imageCredit: li.credit, imagePage: li.page });
+        if (!rec.ingredients.length && li.ingredients.length) rec.ingredients = li.ingredients;
+        if (!rec.steps && li.steps.length) rec.steps = li.steps.join('\n');
+        if (!rec.portions && li.portions) rec.portions = li.portions;
+        if (!rec.time && li.time) rec.time = li.time;
+      }
     }
     if (!old) all.push(rec);
     cmds.push(['HSET', K.recipes, rec.id, JSON.stringify(rec)]);
