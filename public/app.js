@@ -597,9 +597,9 @@ async function autoPhotos() {
   autoPhotoRunning = true;
   const tried = new Set(JSON.parse(localStorage.getItem('ci_phototried') || '[]'));
   try {
-    for (const r of R.filter(x => !x.image && !tried.has(x.id))) {
+    for (const r of R.filter(x => !x.image && !tried.has(x.id + '|' + photoQuery(x)))) {
       if (page !== 'recept') break;
-      tried.add(r.id); localStorage.setItem('ci_phototried', JSON.stringify([...tried]));
+      tried.add(r.id + '|' + photoQuery(r)); localStorage.setItem('ci_phototried', JSON.stringify([...tried]));
       try {
         const res = await commonsSearch(photoQuery(r), 10);
         if (res[0]) await setPhoto(r, res[0]);
