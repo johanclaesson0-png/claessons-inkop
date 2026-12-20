@@ -117,7 +117,7 @@ const TOOLS = [
               portioner: { type: 'string', description: 'T.ex. "4" eller "4 portioner"' },
               ingredienser: { type: 'array', items: { type: 'string' }, description: 'En rad per ingrediens med mängd, t.ex. "2 dl vispgrädde"' },
               instruktioner: { type: 'string', description: 'Tillagningen, stegen separerade med radbrytning' },
-              url: { type: 'string', description: 'Länk till originalreceptet' },
+              url: { type: 'string', description: 'Länk till originalreceptet (bilden hämtas automatiskt därifrån om bild saknas)' },
               bild: { type: 'string', description: 'Bild-URL' },
               bildsok: { type: 'string', description: 'Sökord på engelska för att hitta ett exempelfoto, t.ex. "spaghetti bolognese"' },
               taggar: { type: 'array', items: { type: 'string' }, description: 'T.ex. ["vegetariskt", "snabbt"]' },

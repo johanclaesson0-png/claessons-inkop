@@ -208,7 +208,7 @@ input, textarea, select { font: inherit; color: inherit; }
 .sheet p, .sheet li { color: var(--muted); font-size: .9rem; }
 .sheet ol { padding-left: 20px; }
 .sheet label { display: block; font-size: .82rem; font-weight: 700; color: var(--muted); margin: 12px 0 6px; }
-.sheet input[type=text], .sheet textarea, .sheet select { width: 100%; border: 1px solid var(--line); border-radius: 14px; background: var(--glass); padding: 12px; font-size: max(16px, 1rem); outline: none; }
+.sheet input[type=text], .sheet input[type=url], .sheet textarea, .sheet select { width: 100%; border: 1px solid var(--line); border-radius: 14px; background: var(--glass); padding: 12px; font-size: max(16px, 1rem); outline: none; }
 .sheet input:focus, .sheet textarea:focus { border-color: var(--violet); box-shadow: 0 0 0 4px color-mix(in srgb, var(--violet) 20%, transparent); }
 .sheet textarea { min-height: 150px; resize: vertical; font-size: 16px; }
 .row { display: flex; gap: 10px; margin-top: 18px; }
@@ -309,7 +309,7 @@ input, textarea, select { font: inherit; color: inherit; }
 :root:not([data-style=fun]) .toast.hot { background: var(--text); color: var(--bg); }
 :root:not([data-style=fun]) .btn.primary, :root:not([data-style=fun]) .pill.on { background: var(--violet); }
 :root:not([data-style=fun]) .sheet { background: var(--glass2); }
-:root:not([data-style=fun]) .sheet input[type=text], :root:not([data-style=fun]) .sheet textarea, :root:not([data-style=fun]) .sheet select { background: var(--field); border-color: transparent; }
+:root:not([data-style=fun]) .sheet input[type=text], :root:not([data-style=fun]) .sheet input[type=url], :root:not([data-style=fun]) .sheet textarea, :root:not([data-style=fun]) .sheet select { background: var(--field); border-color: transparent; }
 :root:not([data-style=fun]) .party h3, :root:not([data-style=fun]) .who h1 { background: none; color: var(--violet); }
 :root:not([data-style=fun]) .board .bar i { background: var(--violet); }
 :root:not([data-style=fun]) .board .me { background: var(--field); }
@@ -456,3 +456,7 @@ input, textarea, select { font: inherit; color: inherit; }
 .row.upl label.btn { display: flex; align-items: center; justify-content: center; cursor: pointer; margin: 0 !important; font-size: 1rem !important; color: inherit !important; }
 .row.upl label.btn.primary { color: #fff !important; }
 .pgrid p { grid-column: 1 / -1; }
+
+.fimg img{width:100%;max-height:210px;object-fit:cover;border-radius:14px;display:block}
+.fimg .hint{margin:6px 0}
+.linkbtn{background:none;border:0;padding:0;color:inherit;text-decoration:underline;font:inherit;cursor:pointer}

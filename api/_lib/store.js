@@ -1,3 +1,4 @@
+import { fetchLinkImage } from './linkimage.js';
 // Affärslogik: listor, varor, erbjudanden, preferenser.
 import crypto from 'node:crypto';
 import { pipe, hashToObj } from './db.js';
@@ -388,6 +389,11 @@ export async function saveRecipes(arr, by) {
     const old = (r.id && all.find(x => x.id === r.id)) || (r.srcId && all.find(x => x.srcId && x.srcId === String(r.srcId))) || all.find(x => normName(x.title) === t);
     const rec = cleanRecipe(r, old || { id: id(), added: Date.now(), by: who });
     rec.updated = Date.now();
+    // ny länk och ingen bild vald -> hämta bilden från länken
+    if (r.image === undefined && rec.url && !rec.image && (!old || old.url !== rec.url)) {
+      const li = await fetchLinkImage(rec.url);
+      if (li) Object.assign(rec, { image: li.image, imageCredit: li.credit, imagePage: li.page });
+    }
     if (!old) all.push(rec);
     cmds.push(['HSET', K.recipes, rec.id, JSON.stringify(rec)]);
     // eget foto ersatt av annan bild (eller ingen) -> ta bort det sparade fotot

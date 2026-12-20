@@ -612,6 +612,7 @@ function photoPicker(r) {
   openSheet(`<h2>📷 Bild till ${esc(r.title)}</h2>
     <div class="row upl"><label class="btn primary">📸 Ta foto<input type="file" accept="image/*" capture="environment" id="pCam" hidden></label>
       <label class="btn">🖼️ Välj bild<input type="file" accept="image/*" id="pLib" hidden></label></div>
+    ${r.url ? '<button class="btn wide" id="pLink">🔗 Hämta bilden från länken</button>' : ''}
     <h3>Eller välj en exempelbild</h3>
     <p class="hint">Bilder med fri licens från Wikimedia Commons. Tryck på den som passar bäst.</p>
     <form id="pF" class="rhead"><input id="pQ" type="search" value="${esc(photoQuery(r))}" placeholder="Sök bild (gärna på engelska)"><button class="btn primary">Sök</button></form>
@@ -633,6 +634,15 @@ function photoPicker(r) {
       closeSheet();
       if (await recipeOp({ op: 'save', recipe: { id: r.id, title: r.title, image: p.img, imageCredit: p.credit, imagePage: p.page, imageQuery: q }, by: me })) toast('📷 Bilden är bytt');
     };
+    const lb = s.querySelector('#pLink');
+    if (lb) lb.onclick = async () => {
+      lb.disabled = true; lb.textContent = '🔗 Letar efter bild…';
+      let p = null;
+      try { p = (await api('/api/recipes', { op: 'linkImage', url: r.url })).photo; } catch { /* ingen bild */ }
+      if (!p) { lb.textContent = 'Hittade ingen bild på länken'; return; }
+      closeSheet();
+      if (await recipeOp({ op: 'save', recipe: { id: r.id, title: r.title, image: p.image, imageCredit: p.credit, imagePage: p.page }, by: me })) toast('📷 Bilden är hämtad från länken');
+    };
     const none = s.querySelector('#pNone');
     if (none) none.onclick = async () => { closeSheet(); if (await setPhoto(r, null)) toast('Bilden är borttagen'); };
     s.querySelector('#pBack').onclick = () => recipeSheet(r.id);
@@ -643,7 +653,7 @@ function photoPicker(r) {
 function recipeSheet(rid) {
   const r = R.find(x => x.id === rid); if (!r) return;
   const steps = String(r.steps || '').split(/\n+/).map(x => x.trim()).filter(Boolean);
-  openSheet(`${r.image ? `<img class="rimg" src="${esc(imgSrc(r.image))}" alt="" referrerpolicy="no-referrer">${r.imageCredit ? `<div class="credit">Exempelbild: ${r.imagePage ? `<a href="${esc(r.imagePage)}" target="_blank" rel="noopener noreferrer">${esc(r.imageCredit)}</a>` : esc(r.imageCredit)}</div>` : ''}` : ''}
+  openSheet(`${r.image ? `<img class="rimg" src="${esc(imgSrc(r.image))}" alt="" referrerpolicy="no-referrer">${r.imageCredit ? `<div class="credit">Bild: ${r.imagePage ? `<a href="${esc(r.imagePage)}" target="_blank" rel="noopener noreferrer">${esc(r.imageCredit)}</a>` : esc(r.imageCredit)}</div>` : ''}` : ''}
     <h2>${esc(r.title)}</h2>
     <p class="hint">${[r.portions && esc(/^[\d\s–-]+$/.test(r.portions) ? r.portions + ' portioner' : r.portions), r.time && esc(r.time), (r.tags || []).map(esc).join(', ')].filter(Boolean).join(' · ')}${r.url ? ` · <a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">Originalet ↗</a>` : ''}</p>
     ${r.ingredients.length ? `<h3>Ingredienser</h3><p class="hint">Bocka ur det ni redan har hemma.</p>
@@ -674,24 +684,59 @@ function recipeEdit(r) {
   r = r || { title: '', portions: '', ingredients: [], steps: '', url: '', tags: [], time: '', note: '' };
   openSheet(`<h2>${r.id ? 'Ändra recept' : 'Nytt recept'}</h2>
     <label>Namn</label><input type="text" id="fT" value="${esc(r.title)}" placeholder="t.ex. Pannbiff med lök">
+    <label>Länk till originalet (valfritt – bilden hämtas därifrån)</label><input type="url" id="fU" value="${esc(r.url)}" placeholder="https://…">
+    <label>Bild</label>
+    <div id="fImg" class="fimg"></div>
+    <div class="row upl"><label class="btn">📸 Ta foto<input type="file" accept="image/*" capture="environment" id="fCam" hidden></label>
+      <label class="btn">🖼️ Välj bild<input type="file" accept="image/*" id="fLib" hidden></label></div>
     <div class="two"><div><label>Portioner</label><input type="text" id="fP" value="${esc(r.portions)}" placeholder="4"></div>
       <div><label>Tid</label><input type="text" id="fTi" value="${esc(r.time)}" placeholder="30 min"></div></div>
     <label>Ingredienser – en per rad</label><textarea id="fI" placeholder="500 g nötfärs&#10;2 gula lökar&#10;2 dl grädde">${esc(r.ingredients.join('\n'))}</textarea>
     <label>Gör så här</label><textarea id="fS" placeholder="Ett steg per rad">${esc(r.steps)}</textarea>
     <label>Taggar (kommatecken emellan)</label><input type="text" id="fG" value="${esc((r.tags || []).join(', '))}" placeholder="vardag, barnvänligt">
-    <label>Länk till originalet (valfritt)</label><input type="text" id="fU" value="${esc(r.url)}" placeholder="https://…">
     <label>Egen anteckning (valfritt)</label><input type="text" id="fN" value="${esc(r.note)}">
     <div class="row"><button class="btn" id="fC">Avbryt</button><button class="btn primary" id="fOk">Spara</button></div>`, (s) => {
+    // bild: undefined = oförändrad, { file } = eget foto, { image, credit, page } = från länken, null = ingen bild
+    let pick, preview = '', lastUrl = r.url || '';
+    const box = s.querySelector('#fImg');
+    const show = (src, note) => {
+      box.innerHTML = src ? `<img src="${esc(src)}" alt="" referrerpolicy="no-referrer"><div class="credit">${esc(note || '')} · <button type="button" class="linkbtn" id="fNo">Ta bort bilden</button></div>` : '';
+      const no = box.querySelector('#fNo'); if (no) no.onclick = () => { pick = null; show(''); };
+    };
+    if (r.image) show(imgSrc(r.image), r.imageCredit ? 'Bild: ' + r.imageCredit : 'Nuvarande bild');
+    for (const id of ['#fCam', '#fLib']) s.querySelector(id).onchange = (e) => {
+      const f = e.target.files && e.target.files[0]; if (!f) return;
+      if (preview) URL.revokeObjectURL(preview);
+      pick = { file: f }; preview = URL.createObjectURL(f); show(preview, 'Ditt foto');
+    };
+    const fromLink = async () => {
+      const u = s.querySelector('#fU').value.trim();
+      if (!/^https?:\/\/\S+\.\S+/i.test(u) || u === lastUrl) return;
+      lastUrl = u;
+      if (pick && pick.file) return; // eget foto vinner
+      box.innerHTML = '<p class="hint">🔗 Letar efter bild på länken…</p>';
+      let p = null;
+      try { p = (await api('/api/recipes', { op: 'linkImage', url: u })).photo; } catch { /* ingen bild */ }
+      if (pick && pick.file) return;
+      if (p) { pick = p; show(p.image, 'Bild från ' + p.credit); }
+      else { show(pick && pick.image ? pick.image : (pick === undefined && r.image ? imgSrc(r.image) : ''), 'Nuvarande bild'); if (!box.innerHTML) box.innerHTML = '<p class="hint">Hittade ingen bild på länken – ta ett foto eller välj en bild.</p>'; }
+    };
+    s.querySelector('#fU').addEventListener('change', fromLink);
+    s.querySelector('#fU').addEventListener('blur', fromLink);
     s.querySelector('#fC').onclick = closeSheet;
     s.querySelector('#fOk').onclick = async () => {
       const v = (id) => s.querySelector(id).value.trim();
       if (!v('#fT')) return toast('Skriv receptets namn');
       const recipe = { id: r.id, title: v('#fT'), portions: v('#fP'), time: v('#fTi'), ingredients: v('#fI').split('\n'), steps: v('#fS'),
         tags: v('#fG').split(',').map(x => x.trim()).filter(Boolean), url: v('#fU'), note: v('#fN') };
+      if (pick === null) Object.assign(recipe, { image: '', imageCredit: '', imagePage: '' });
+      else if (pick && pick.image) Object.assign(recipe, { image: pick.image, imageCredit: pick.credit, imagePage: pick.page });
+      const file = pick && pick.file;
       closeSheet();
       if (await recipeOp({ op: 'save', recipe, by: me })) {
-        toast('📖 Receptet är sparat');
         const saved = R.find(x => x.id === r.id) || R.find(x => normName(x.title) === normName(recipe.title));
+        if (saved && file) return uploadPhoto(saved, file);
+        toast('📖 Receptet är sparat');
         if (saved) recipeSheet(saved.id);
       }
     };
