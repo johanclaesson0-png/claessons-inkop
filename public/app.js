@@ -496,7 +496,7 @@ document.querySelector('.tabbar').addEventListener('click', (e) => {
 // --- recept ---
 const PANTRY = /^(salt|flingsalt|havssalt|svartpeppar|peppar|vitpeppar|vatten|kallt vatten|kokande vatten|ljummet vatten|olja|matolja|rapsolja|is|salt och peppar)( efter smak| till såsen| till stekning)?$/i;
 async function loadRecipes() {
-  try { R = (await api('/api/recipes')).recipes; renderRecipes(); } catch (e) { if (e.message !== '401') toast('Kunde inte hämta recepten'); }
+  try { R = (await api('/api/recipes')).recipes; renderRecipes(); autoPhotos(); } catch (e) { if (e.message !== '401') toast('Kunde inte hämta recepten'); }
 }
 async function recipeOp(body) {
   try { R = (await api('/api/recipes', body)).recipes; renderRecipes(); return true; } catch { toast('Kunde inte spara – kontrollera nätet'); return false; }
@@ -540,10 +540,78 @@ $('#recipes').addEventListener('click', (e) => {
   const c = e.target.closest('[data-rid]');
   if (c) recipeSheet(c.dataset.rid);
 });
+
+// --- exempelfoton från Wikimedia Commons (fria licenser) ---
+// Sökningen görs från telefonen (inte från servern), så att den inte delar gräns med andra.
+async function commonsSearch(q, n = 16) {
+  const u = 'https://commons.wikimedia.org/w/api.php?' + new URLSearchParams({
+    action: 'query', format: 'json', origin: '*', generator: 'search', gsrsearch: q, gsrnamespace: '6', gsrlimit: String(n),
+    prop: 'imageinfo', iiprop: 'url|extmetadata|size|mime', iiurlwidth: '640',
+  });
+  const r = await fetch(u);
+  if (!r.ok) throw new Error('commons ' + r.status);
+  const j = await r.json();
+  const strip = (h) => String(h || '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+  return Object.values((j.query && j.query.pages) || {}).sort((a, b) => a.index - b.index).map(p => {
+    const ii = (p.imageinfo || [])[0] || {}; const m = ii.extmetadata || {};
+    const artist = strip(m.Artist && m.Artist.value).slice(0, 60), lic = strip(m.LicenseShortName && m.LicenseShortName.value);
+    return { img: ii.thumburl, page: ii.descriptionurl, w: ii.width, h: ii.height, mime: ii.mime, credit: [artist || 'Wikimedia Commons', lic].filter(Boolean).join(' · ') };
+  }).filter(x => x.img && /jpeg|png|webp/.test(x.mime || '') && x.w >= 500 && x.w / x.h > 0.7 && x.w / x.h < 2.2);
+}
+const photoQuery = (r) => r.imageQuery || r.title;
+async function setPhoto(r, p) {
+  return recipeOp({ op: 'save', recipe: { id: r.id, title: r.title, image: p ? p.img : '', imageCredit: p ? p.credit : '', imagePage: p ? p.page : '' }, by: me });
+}
+// fyll i bilder automatiskt för recept som saknar bild (en i taget, lugnt tempo)
+let autoPhotoRunning = false;
+async function autoPhotos() {
+  if (autoPhotoRunning || !R) return;
+  autoPhotoRunning = true;
+  const tried = new Set(JSON.parse(localStorage.getItem('ci_phototried') || '[]'));
+  try {
+    for (const r of R.filter(x => !x.image && !tried.has(x.id))) {
+      if (page !== 'recept') break;
+      tried.add(r.id); localStorage.setItem('ci_phototried', JSON.stringify([...tried]));
+      try {
+        const res = await commonsSearch(photoQuery(r), 10);
+        if (res[0]) await setPhoto(r, res[0]);
+      } catch (e) { console.warn(e); await new Promise(ok => setTimeout(ok, 4000)); }
+      await new Promise(ok => setTimeout(ok, 900));
+    }
+  } finally { autoPhotoRunning = false; }
+}
+function photoPicker(r) {
+  openSheet(`<h2>📷 Bild till ${esc(r.title)}</h2>
+    <p class="hint">Exempelbilder med fri licens från Wikimedia Commons. Tryck på den som passar bäst.</p>
+    <form id="pF" class="rhead"><input id="pQ" type="search" value="${esc(photoQuery(r))}" placeholder="Sök bild (gärna på engelska)"><button class="btn primary">Sök</button></form>
+    <div id="pG" class="pgrid"><p class="hint">Söker…</p></div>
+    <div class="row">${r.image ? '<button class="btn" id="pNone">Ingen bild</button>' : ''}<button class="btn" id="pBack">Tillbaka</button></div>`, (s) => {
+    let found = [];
+    const run = async () => {
+      const q = s.querySelector('#pQ').value.trim(); if (!q) return;
+      s.querySelector('#pG').innerHTML = '<p class="hint">Söker…</p>';
+      try { found = await commonsSearch(q, 24); } catch { s.querySelector('#pG').innerHTML = '<p class="hint">Kunde inte söka just nu – försök igen om en stund.</p>'; return; }
+      s.querySelector('#pG').innerHTML = found.length ? found.map((p, n) => `<button class="pimg" data-p="${n}"><img src="${esc(p.img)}" alt="" loading="lazy" referrerpolicy="no-referrer"></button>`).join('')
+        : '<p class="hint">Inga bilder hittades. Prova ett annat ord, t.ex. på engelska.</p>';
+    };
+    s.querySelector('#pF').onsubmit = (e) => { e.preventDefault(); run(); };
+    s.querySelector('#pG').onclick = async (e) => {
+      const b = e.target.closest('[data-p]'); if (!b) return;
+      const p = found[b.dataset.p]; const q = s.querySelector('#pQ').value.trim();
+      closeSheet();
+      if (await recipeOp({ op: 'save', recipe: { id: r.id, title: r.title, image: p.img, imageCredit: p.credit, imagePage: p.page, imageQuery: q }, by: me })) toast('📷 Bilden är bytt');
+    };
+    const none = s.querySelector('#pNone');
+    if (none) none.onclick = async () => { closeSheet(); if (await setPhoto(r, null)) toast('Bilden är borttagen'); };
+    s.querySelector('#pBack').onclick = () => recipeSheet(r.id);
+    run();
+  });
+}
+
 function recipeSheet(rid) {
   const r = R.find(x => x.id === rid); if (!r) return;
   const steps = String(r.steps || '').split(/\n+/).map(x => x.trim()).filter(Boolean);
-  openSheet(`${r.image ? `<img class="rimg" src="${esc(r.image)}" alt="" referrerpolicy="no-referrer">` : ''}
+  openSheet(`${r.image ? `<img class="rimg" src="${esc(r.image)}" alt="" referrerpolicy="no-referrer">${r.imageCredit ? `<div class="credit">Exempelbild: ${r.imagePage ? `<a href="${esc(r.imagePage)}" target="_blank" rel="noopener noreferrer">${esc(r.imageCredit)}</a>` : esc(r.imageCredit)}</div>` : ''}` : ''}
     <h2>${esc(r.title)}</h2>
     <p class="hint">${[r.portions && esc(/^[\d\s–-]+$/.test(r.portions) ? r.portions + ' portioner' : r.portions), r.time && esc(r.time), (r.tags || []).map(esc).join(', ')].filter(Boolean).join(' · ')}${r.url ? ` · <a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">Originalet ↗</a>` : ''}</p>
     ${r.ingredients.length ? `<h3>Ingredienser</h3><p class="hint">Bocka ur det ni redan har hemma.</p>
@@ -552,7 +620,8 @@ function recipeSheet(rid) {
       <button class="btn primary wide" id="rAdd">🛒 Lägg på listan</button>` : ''}
     ${steps.length ? `<h3>Gör så här</h3><ol class="steps">${steps.map(x => `<li>${esc(x.replace(/^\d+[.)]\s*/, ''))}</li>`).join('')}</ol>` : ''}
     ${r.note ? `<h3>Anteckning</h3><p>${esc(r.note)}</p>` : ''}
-    <div class="row"><button class="btn" id="rEdit">Ändra</button><button class="btn danger" id="rDel">Ta bort</button></div>`, (s) => {
+    <div class="row"><button class="btn" id="rPic">📷 ${r.image ? 'Byt bild' : 'Välj bild'}</button><button class="btn" id="rEdit">Ändra</button><button class="btn danger" id="rDel">Ta bort</button></div>`, (s) => {
+    s.querySelector('#rPic').onclick = () => photoPicker(r);
     const upd = () => { const k = s.querySelectorAll('.ingr input:checked').length; const b = s.querySelector('#rAdd'); if (b) { b.textContent = k ? `🛒 Lägg ${k} ${k === 1 ? 'vara' : 'varor'} på listan` : 'Inget valt'; b.disabled = !k; } };
     s.querySelectorAll('.ingr input').forEach(i => i.onchange = upd); upd();
     const add = s.querySelector('#rAdd');

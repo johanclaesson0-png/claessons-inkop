@@ -119,6 +119,7 @@ const TOOLS = [
               instruktioner: { type: 'string', description: 'Tillagningen, stegen separerade med radbrytning' },
               url: { type: 'string', description: 'Länk till originalreceptet' },
               bild: { type: 'string', description: 'Bild-URL' },
+              bildsok: { type: 'string', description: 'Sökord på engelska för att hitta ett exempelfoto, t.ex. "spaghetti bolognese"' },
               taggar: { type: 'array', items: { type: 'string' }, description: 'T.ex. ["vegetariskt", "snabbt"]' },
               tid: { type: 'string', description: 'Tillagningstid, t.ex. "30 min"' },
               anteckning: { type: 'string', description: 'Familjens egna anteckningar/ändringar' },
@@ -233,7 +234,7 @@ async function callTool(name, a = {}) {
     case 'spara_recept': {
       const arr = (Array.isArray(a.recept) ? a.recept : [a.recept]).filter(Boolean).map(r => ({
         title: r.titel, portions: r.portioner, ingredients: r.ingredienser, steps: r.instruktioner, url: r.url,
-        image: r.bild, tags: r.taggar, time: r.tid, note: r.anteckning, srcId: r.matlistan_id ? 'ml:' + r.matlistan_id : undefined,
+        image: r.bild, imageQuery: r.bildsok, tags: r.taggar, time: r.tid, note: r.anteckning, srcId: r.matlistan_id ? 'ml:' + r.matlistan_id : undefined,
       }));
       const saved = await S.saveRecipes(arr, a.av || 'Claude');
       const nya = saved.filter(r => r.isNew).length;
